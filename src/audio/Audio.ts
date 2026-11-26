@@ -979,6 +979,18 @@ export class AudioSystem implements AudioAPI {
         this.noise(t + 0.02, 0.9, 0.55, o, 'lowpass', 900 * p, 80, 0.8, 0.005, 0.5);
         this.noise(t + 0.06, 0.4, 0.18, o, 'highpass', 2500, 1200, 0.7, 0.01);
         return 0.95;
+      case 'jingle': {
+        // FROSTBYTE's WHITEOUT ad: a chirpy, slightly detuned five-note sting (generic arpeggio, no real tune)
+        const notes = [523, 659, 784, 659, 1047];
+        notes.forEach((f, i) => {
+          const at = t + i * 0.11;
+          const d = i === notes.length - 1 ? 0.42 : 0.1;
+          this.tone('square', f * p, f * p * 1.004, at, d, 0.09, o, 0.004, 'lin');
+          this.tone('triangle', f * 2 * p, f * 2 * p, at, d * 0.8, 0.05, o, 0.003);
+        });
+        this.bell(1047 * p, t + 0.44, 0.6, 0.12, o);
+        return 1.1;
+      }
       case 'countdown':
         this.tone('square', 880 * p, 880 * p, t, 0.14, 0.12, o, 0.002);
         this.tone('sine', 880 * p, 880 * p, t, 0.2, 0.2, o, 0.002);

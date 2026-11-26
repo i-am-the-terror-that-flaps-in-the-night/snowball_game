@@ -42,6 +42,7 @@ export function renderResult(ui: ResultDeps, sum: RunSummary, win: boolean): voi
         : `Your plow got scrapped in ${sum.zoneName}. Coins are kept, so upgrade and get back in there!`,
     p,
   );
+  if (!win) renderWreck(p, sum);
 
   const grid = el('div', 'ss-stats', undefined, p);
   const stat = (icon: string, label: string, value: string, delay: number) => {
@@ -182,6 +183,7 @@ function renderProtocolResult(ui: ResultDeps, sum: RunSummary, win: boolean): vo
   el('div', 'ss-sub', win
     ? `All ${sum.totalRounds} waves down in ${formatRunTime(pr.time)}.${pr.newBest ? ' 🌟 NEW BEST TIME!' : ` Best: ${formatRunTime(pr.bestTime)}.`}`
     : `${pr.wave >= PROTOCOL_FINALE ? 'Scrapped by THE WHITEOUT.' : `Scrapped on wave ${pr.wave} of ${sum.totalRounds}.`}${pr.checkpointWave && pr.checkpointWave > 1 ? ` The checkpoint keeps your plow as it was when ${pr.checkpointWave >= PROTOCOL_FINALE ? 'the finale' : `wave ${pr.checkpointWave}`} started.` : ''}`, p);
+  if (!win) renderWreck(p, sum);
   const grid = el('div', 'ss-stats', undefined, p);
   const stat = (icon: string, label: string, value: string, delay: number) => {
     const s = el('div', 'ss-stat', undefined, grid);
@@ -218,4 +220,16 @@ function renderProtocolResult(ui: ResultDeps, sum: RunSummary, win: boolean): vo
   const g = ui.btn('🔧 GARAGE', 'ss-ice', () => ui.openGarage('quit'), btns);
   const m = ui.btn('🏠 MAIN MENU', 'ss-ice', () => ui.handlers.onQuitToMenu(), btns);
   if (!btns.querySelector('[data-primary]')) (win ? m : g).dataset.primary = '1';
+}
+
+/** After a wreck: the cause of death (whatever landed the last hit), an insurance claim and a Road Crew tip. */
+function renderWreck(p: HTMLElement, sum: RunSummary): void {
+  const w = sum.wreck;
+  if (!w || sum.survival?.endedEarly) return;
+  const box = el('div', 'ss-wreck', undefined, p);
+  const cause = el('div', 'ss-wreck-cause', undefined, box);
+  el('b', '', 'CAUSE OF DEATH ', cause);
+  el('span', '', w.cause, cause);
+  el('div', 'ss-wreck-claim', w.claim, box);
+  el('div', 'ss-wreck-tip', `💡 Tip: ${w.tip}`, box);
 }

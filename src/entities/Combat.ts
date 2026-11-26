@@ -546,7 +546,7 @@ export class Combat implements CombatAPI {
       if (a) this.threat.add(a, final);
       else this.noteThreat(fromX, fromZ, final);
     }
-    this.b.events.emit('plowDamaged', { amount: final, blocked });
+    this.b.events.emit('plowDamaged', { amount: final, blocked, attacker: opts?.attacker });
     return final;
   }
 

@@ -37,6 +37,7 @@ import { PerfHud } from '../ui/perfHud';
 import { donaldProps } from '../entities/enemies/donaldProps';
 import { chairmanProps } from '../entities/enemies/chairmanProps';
 import { ChairmanDirector } from './chairmanDirector';
+import { ComedyDirector } from './comedyDirector';
 import { WhiteoutDirector } from './whiteoutDirector';
 import { whiteoutGiant } from '../world/protocol/WhiteoutGiant';
 import { whiteoutEnding } from '../world/protocol/WhiteoutEnding';
@@ -160,6 +161,8 @@ export class Game {
   private survival: SurvivalManager;
   /** PROTOCOL C: THE CHAIRMAN's commentary from the box, the wave 7 reveal, the defeat hook (core/chairmanDirector.ts). */
   private chairman: ChairmanDirector;
+  /** Comedy layer: bot emotes, boss heckles, Ω's slide deck, the lore gags and the wreck report (core/comedyDirector.ts). */
+  readonly comedy: ComedyDirector;
   /** PROTOCOL C finale: THE WHITEOUT (core/whiteoutDirector.ts), started by THE CHAIRMAN's wreck. */
   private whiteout: WhiteoutDirector;
   private tutorial: Tutorial;
@@ -242,6 +245,7 @@ export class Game {
     ctx.waves = new WaveDirector(ctx);
     this.survival = new SurvivalManager(ctx);
     this.chairman = new ChairmanDirector(ctx);
+    this.comedy = new ComedyDirector(ctx);
     this.whiteout = new WhiteoutDirector(ctx);
     // THE CHAIRMAN's wreck starts THE WHITEOUT (wave 7 stays one round; the finale gets its own checkpoint)
     this.chairman.whiteout = (echoes) => this.whiteout.start(echoes, false);
@@ -263,7 +267,7 @@ export class Game {
       this.whiteout.ball.prewarm(scene);
       whiteoutEnding.prewarm(scene);
       // (+ visible stand-ins of THE WHITEOUT's hidden visuals: a warm-up compiles only what is visible)
-      this.warmExtras = [...combat.warmMeshes(), ...this.campaignEnemies.warmSet(), ...brawl.warmSet(), ...whiteoutGiant.warmMeshes(), ...whiteoutProps.warmMeshes(), ...this.whiteout.ball.warmMeshes(), ...whiteoutEnding.warmMeshes()];
+      this.warmExtras = [...combat.warmMeshes(), ...this.campaignEnemies.warmSet(), ...brawl.warmSet(), ...whiteoutGiant.warmMeshes(), ...whiteoutProps.warmMeshes(), ...this.whiteout.ball.warmMeshes(), ...whiteoutEnding.warmMeshes(), ...this.comedy.slides.warmMeshes(), ...this.comedy.flutters.warmMeshes()];
     }
 
     const handlers: UIHandlers = {
@@ -405,6 +409,7 @@ export class Game {
   }
 
   private toMenu(): void {
+    this.comedy.end();
     const { ctx } = this;
     if (this.duel.active) this.duel.end();
     this.closeDuelLobby();
@@ -511,6 +516,7 @@ export class Game {
     ctx.waves.clear();
     ctx.impact.clear();
     this.whiteout.end();
+    this.comedy.clear();
   }
 
   private newRun(): RunTally {
@@ -528,6 +534,7 @@ export class Game {
   private omegaNav: NavGraph | null = null;
 
   startRun(zoneIndex: number, hard = false): void {
+    this.comedy.begin();
     this.tips.resetRun();
     const { ctx } = this;
     if (!ctx.progression.isZoneUnlocked(zoneIndex)) return;
@@ -570,6 +577,7 @@ export class Game {
    * (meta/protocol.ts protocolUnlocked).
    */
   startProtocol(wave = 1, resume = false): void {
+    this.comedy.begin();
     const { ctx } = this;
     const p = ctx.progression;
     const ck = resume ? (this.protocolCk ?? protocolSave(p).checkpoint) : null;
@@ -662,6 +670,7 @@ export class Game {
   }
 
   startBrawl(difficulty: BrawlDifficulty): void {
+    this.comedy.begin(true);
     const { ctx } = this;
     this.brawlDifficulty = difficulty;
     this.brawlZone = pickBrawlZone(Math.random());
@@ -694,6 +703,7 @@ export class Game {
 
   /** Guided onboarding in arena 1 with training bots (see Tutorial). Replayable from the main menu. */
   startTutorial(quick = false): void {
+    this.comedy.begin();
     const { ctx } = this;
     this.arenaStart();
     this.setMode('campaign');
@@ -728,6 +738,7 @@ export class Game {
   /** Endless Survival: campaign bots in one arena, scaling waves, a boss every 5 (see SurvivalManager).
    *  `daily`: today's seeded Daily run with its modifier (meta/daily.ts). */
   startSurvival(daily = false): void {
+    this.comedy.begin();
     const { ctx } = this;
     if (!survivalUnlocked(ctx.progression)) return;
     this.arenaStart();
@@ -1143,6 +1154,7 @@ export class Game {
       bestCombo: this.run.bestCombo,
       biggestBall: this.run.biggestBall,
       airtime: this.run.airtime,
+      wreck: this.ctx.plow.dead ? this.comedy.wreckReport() : undefined,
     };
   }
 
@@ -1298,6 +1310,7 @@ export class Game {
       ctx.enemies.update(simDt);
       ctx.combat.update(simDt);
       ctx.pickups.update(simDt);
+      this.comedy.update(simDt);
       if (this.protocol) this.whiteout.update(simDt);
       this.ultCam.update(simDt);
 
@@ -1341,6 +1354,7 @@ export class Game {
       this.chairman.camera(dt);
       this.whiteout.camera(dt);
     }
+    this.comedy.render(dt);
     ctx.input.endFrame();
   }
 
@@ -1358,6 +1372,7 @@ export class Game {
     ctx.brawl.tickClock(dt - simDt);
     ctx.combat.update(simDt);
     ctx.pickups.update(simDt);
+    this.comedy.update(simDt);
     this.ultCam.update(simDt);
     if (this.comboT > 0) {
       this.comboT -= simDt;
@@ -1386,6 +1401,7 @@ export class Game {
     ctx.impact.update(dt);
     ctx.world.update(dt);
     ctx.cameraRig.update(dt);
+    this.comedy.render(dt);
     ctx.input.endFrame();
   }
 
@@ -1475,6 +1491,7 @@ export class Game {
   }
 
   private beginDuel(t: Transport, role: DuelRole, code: string): void {
+    this.comedy.end();
     const { ctx } = this;
     this.duelRoom = null;
     this.duelAttempt++;

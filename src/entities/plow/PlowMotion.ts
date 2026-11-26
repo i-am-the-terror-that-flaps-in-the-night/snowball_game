@@ -416,7 +416,7 @@ export abstract class PlowMotion extends PlowVisuals {
         this.lavaEventT -= dt;
         if (this.lavaEventT <= 0 || this.hp <= 0) {
           this.lavaEventT = LAVA_EVENT_GAP;
-          this.b.events.emit('plowDamaged', { amount: this.lavaAcc, blocked: 0 });
+          this.b.events.emit('plowDamaged', { amount: this.lavaAcc, blocked: 0, cause: 'lava' });
           this.lavaAcc = 0;
         }
         if (this.hp <= 0) this.damage(1);
@@ -432,7 +432,7 @@ export abstract class PlowMotion extends PlowVisuals {
     } else {
       this.lavaSfxT = 0;
       if (this.lavaAcc > 0 && this.b.authoritative) {
-        this.b.events.emit('plowDamaged', { amount: this.lavaAcc, blocked: 0 });
+        this.b.events.emit('plowDamaged', { amount: this.lavaAcc, blocked: 0, cause: 'lava' });
         this.lavaAcc = 0;
       }
       this.lavaEventT = 0;
