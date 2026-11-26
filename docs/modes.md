@@ -207,6 +207,14 @@ hop-and-slam Ground Pound; get out of the amber ring.
 One hit can take at most 60% of a fighter's max HP (a smooth taper, so small hits are barely affected); the player's
 own hits on rivals cap at 75%. 1st place always drops gear, 2nd and 3rd sometimes.
 
+**Lobby chat**: a fake online-lobby chat in the bottom-left corner (above the HP panel) where the rivals trash-talk
+each other and you: "gl hf" at the start, excuses ("lag", "my controller died") and gloats after wrecks, reactions to
+streaks and shutdowns, idle banter, grey `[SERVER]` gags, and "gg" / "rematch?" at the end. Lines are
+`Name: text` in the fighter's colour, at most 5 on screen, each fading after ~7 s; it shrinks on narrow and short
+screens and is hidden on phones. It is purely cosmetic: `src/brawl/BrawlChat.ts` picks the speaker from the brawl
+events (rate-limited to about one line per 2.5 s, stale lines dropped, sometimes a reply from a second rival) using
+`Math.random`, never the match's gameplay randomness. The lines live in `src/config/brawlChat.ts`.
+
 ## Survival
 
 Unlocked by beating arena 1. Endless waves in arena 3's layout (Rust Basin). Bot HP, damage and coins scale every wave, a boss

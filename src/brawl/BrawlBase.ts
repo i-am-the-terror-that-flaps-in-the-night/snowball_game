@@ -60,6 +60,7 @@ export abstract class BrawlBase {
     this.lightning = new Lightning(ctx.scene);
     this.hudObj = {
       timeLeft: BRAWL_TIME,
+      clock: 0,
       killTarget: BRAWL_KILL_TARGET,
       leaderboard: this.board,
       playerRank: 1,

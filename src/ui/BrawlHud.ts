@@ -2,10 +2,12 @@ import type { BrawlHud, GameContext } from '../core/types';
 import type { GameEvents } from '../core/events';
 import { STREAK_TIERS } from '../config/brawl';
 import { MinimapCanvas } from './Minimap';
+import { BrawlChat, type ChatLine } from '../brawl/BrawlChat';
 import type { MapView } from './radarMath';
 
 /* Brawl-mode HUD layer: match timer, live leaderboard, kill feed, streak meter, announcements,
- * minimap and respawn overlay. Owned by UI; lives inside the HUD element so it fades with it. */
+ * minimap, respawn overlay and the rivals' fake lobby chat (brawl/BrawlChat.ts decides who says what).
+ * Owned by UI; lives inside the HUD element so it fades with it. */
 
 const METHOD_ICON: Record<GameEvents['brawlKill']['method'], string> = {
   slam: '⚪', ram: '🚜', dash: '💨', whirl: '🌀', wall: '💥', zap: '⚡', pound: '🦏', other: '☠',
@@ -15,6 +17,8 @@ const MAP_PX = 190;
 const MAP_PAD = 9;
 const MAP_INTERVAL = 66;
 const FEED_MAX = 5;
+/** Chat lines kept on screen (each also fades out on its own, see .ss-chat in brawl.css). */
+const CHAT_MAX = 5;
 
 function mk<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string, parent?: HTMLElement): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);
@@ -86,6 +90,9 @@ export class BrawlHudView {
   private map: MinimapCanvas;
   private mapView: MapView = { cx: 0, cz: 0, half: 1 };
   private mapAt = 0;
+  private chatBox: HTMLElement;
+  private chat = new BrawlChat();
+  private chatClock = -1;
 
   private last = { secs: -1, target: -1, rank: -1, total: -1, streak: -1, mult: -1, resp: -1, by: '' };
 
@@ -109,6 +116,9 @@ export class BrawlHudView {
 
     // kill feed
     this.feed = mk('div', 'ss-bh-feed', undefined, root);
+
+    // lobby chat (bottom-left, above the HP panel)
+    this.chatBox = mk('div', 'ss-bh-chat', undefined, root);
 
     // leaderboard
     this.board = mk('div', 'ss-bh-board ss-glass-dark', undefined, root);
@@ -143,9 +153,18 @@ export class BrawlHudView {
     this.map = new MinimapCanvas(this.mapBox, 'ss-bh-canvas', MAP_PX, MAP_PAD, 30);
     mk('div', 'ss-bh-map-n', 'N', this.mapBox);
 
-    ctx.events.on('brawlKill', (e) => this.onKill(e));
-    ctx.events.on('brawlStreak', (e) => this.onStreak(e));
-    ctx.events.on('brawlShutdown', (e) => this.onShutdown(e));
+    ctx.events.on('brawlKill', (e) => {
+      this.onKill(e);
+      if (this.active) this.chat.onKill(e);
+    });
+    ctx.events.on('brawlStreak', (e) => {
+      this.onStreak(e);
+      if (this.active) this.chat.onStreak(e);
+    });
+    ctx.events.on('brawlShutdown', (e) => {
+      this.onShutdown(e);
+      if (this.active) this.chat.onShutdown(e);
+    });
   }
 
   /* ------------------------------------------------------------------ lifecycle */
@@ -170,6 +189,9 @@ export class BrawlHudView {
     L.by = '';
     this.map.invalidate();
     this.mapAt = 0;
+    this.chat.stop();
+    this.chatBox.replaceChildren();
+    this.chatClock = -1;
   }
 
   /* ------------------------------------------------------------------ per frame */
@@ -238,6 +260,8 @@ export class BrawlHudView {
       }
     }
 
+    this.updateChat(b);
+
     // minimap (throttled)
     const now = performance.now();
     if (now - this.mapAt >= MAP_INTERVAL) {
@@ -297,6 +321,32 @@ export class BrawlHudView {
         row.root.classList.toggle('dead', !e.alive);
       }
     }
+  }
+
+  /* ------------------------------------------------------------------ lobby chat */
+
+  private updateChat(b: BrawlHud): void {
+    // A new match (first frame with a roster, or the brawl clock jumped back for a rematch) restarts the chat.
+    if (b.leaderboard.length > 1 && (!this.chat.active || b.clock < this.chatClock - 0.5)) {
+      this.chatBox.replaceChildren();
+      this.chat.start(b.clock, b.leaderboard);
+    }
+    this.chatClock = b.clock;
+    for (const line of this.chat.update(b.clock, b.timeLeft, b.leaderboard, b.killTarget)) this.addChatLine(line);
+  }
+
+  private addChatLine(line: ChatLine): void {
+    const row = mk('div', `ss-chat${line.kind === 'system' ? ' sys' : ''}`, undefined, this.chatBox);
+    if (line.kind === 'say') {
+      const n = mk('b', 'ss-chat-n', line.speaker, row);
+      n.style.color = lightName(line.color);
+      mk('span', 'ss-chat-c', ': ', row);
+    }
+    mk('span', 'ss-chat-t', line.text, row);
+    row.addEventListener('animationend', (ev) => {
+      if (ev.target === row && ev.animationName === 'ss-chat-life') row.remove();
+    });
+    while (this.chatBox.childElementCount > CHAT_MAX) this.chatBox.firstElementChild!.remove();
   }
 
   /* ------------------------------------------------------------------ minimap */

@@ -271,6 +271,30 @@
 .ss-bh-name { font-family: var(--display); font-weight: 900; letter-spacing: 0.03em; overflow: hidden; text-overflow: ellipsis; max-width: 150px; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9); }
 .ss-bh-name.me { color: var(--hazard) !important; text-decoration: underline 2px var(--hazard); text-underline-offset: 3px; }
 
+/* lobby chat (brawl/BrawlChat.ts): bottom-left, stacked just above the HP panel; newest line at the bottom */
+.ss-bh-chat { position: absolute; left: 18px; bottom: 156px; width: 340px; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; transition: bottom 0.3s ease; }
+/* The first-run controls hint (a wide strip over the ability row) pushes the chat up while it shows. */
+@media (min-width: 761px) and (min-height: 561px) {
+  .ss-hud.brawl:has(.ss-hint:not(.hidden)):not(:has(.ss-bh-streak.on)) .ss-bh-chat { bottom: 236px; }
+}
+.ss-chat {
+  max-width: 100%;
+  padding: 2px 9px 3px;
+  border-radius: 0;
+  background: rgba(10, 10, 12, 0.55);
+  box-shadow: inset 2px 0 0 var(--line-hi);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  overflow-wrap: anywhere;
+  animation: ss-chat-life 7s ease both;
+}
+.ss-chat-n { font-family: var(--display); font-weight: 900; letter-spacing: 0.03em; }
+.ss-chat-c { color: var(--ink-soft); }
+.ss-chat.sys { color: var(--ink-soft); font-style: italic; background: rgba(10, 10, 12, 0.42); box-shadow: none; }
+
 /* leaderboard */
 .ss-bh-board { position: absolute; right: 18px; top: 236px; width: 262px; padding: 7px 8px 8px; border-radius: 0; }
 .ss-bh-row { display: grid; grid-template-columns: 18px 10px 1fr 24px 24px 34px; align-items: center; gap: 6px; height: 25px; padding: 0 6px; border-radius: 0; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -398,6 +422,7 @@
 @keyframes ss-bh-hurry { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
 @keyframes ss-bh-tick { 0% { transform: scale(1.35); } 100% { transform: scale(1); } }
 @keyframes ss-kf-life { 0% { opacity: 0; transform: translateX(30px); } 5% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes ss-chat-life { 0% { opacity: 0; transform: translateY(6px); } 4% { opacity: 1; transform: none; } 88% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes ss-bh-climb { 0% { background-color: rgba(24, 224, 122, 0.5); } 100% { background-color: transparent; } }
 @keyframes ss-bh-climb-me { 0% { background-color: var(--green); } 100% { background-color: var(--hazard); } }
 @keyframes ss-bh-banner-life { 0% { opacity: 0; transform: translateY(-12px) scaleX(0.6); } 8% { opacity: 1; transform: none; } 85% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
@@ -415,6 +440,23 @@
   .ss-lobby-body { grid-template-columns: 1fr; }
   .ss-bh-feed { width: 260px; }
   .ss-bh-board { width: 220px; }
+}
+/* Chat: narrower and smaller with the 220 px HP panel; three lines on short screens, gone on phones. */
+@media (max-width: 760px) {
+  .ss-bh-chat { width: 230px; bottom: 140px; }
+  .ss-chat { font-size: 11.5px; padding: 1px 7px 2px; }
+  .ss-bh-chat .ss-chat:nth-last-child(n + 4) { display: none; }
+}
+@media (max-height: 700px) {
+  .ss-bh-chat .ss-chat:nth-last-child(n + 4) { display: none; }
+}
+@media (max-height: 560px) {
+  .ss-bh-chat { bottom: 92px; width: 220px; gap: 2px; }
+  .ss-chat { font-size: 11px; padding: 1px 6px 2px; line-height: 1.2; }
+  .ss-bh-chat .ss-chat:nth-last-child(n + 3) { display: none; }
+}
+@media (max-height: 420px), (max-width: 520px) {
+  .ss-bh-chat { display: none; }
 }
 @media (max-height: 820px) {
   .ss-bh-board { top: 214px; }
