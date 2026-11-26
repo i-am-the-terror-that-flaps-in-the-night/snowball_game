@@ -441,9 +441,11 @@
   .ss-bh-feed { width: 260px; }
   .ss-bh-board { width: 220px; }
 }
-/* Chat: narrower and smaller with the 220 px HP panel; three lines on short screens, gone on phones. */
+/* Chat: narrower and smaller with the 220 px HP panel. Narrow screens centre the ability row over the HP panel, so the
+   chat sits above that row; short (landscape) screens move the row aside, so it sits just above the compact HP panel
+   with three lines; gone on phones. */
 @media (max-width: 760px) {
-  .ss-bh-chat { width: 230px; bottom: 140px; }
+  .ss-bh-chat { width: 230px; bottom: 232px; }
   .ss-chat { font-size: 11.5px; padding: 1px 7px 2px; }
   .ss-bh-chat .ss-chat:nth-last-child(n + 4) { display: none; }
 }
@@ -451,7 +453,7 @@
   .ss-bh-chat .ss-chat:nth-last-child(n + 4) { display: none; }
 }
 @media (max-height: 560px) {
-  .ss-bh-chat { bottom: 92px; width: 220px; gap: 2px; }
+  .ss-bh-chat { bottom: 110px; width: 220px; gap: 2px; }
   .ss-chat { font-size: 11px; padding: 1px 6px 2px; line-height: 1.2; }
   .ss-bh-chat .ss-chat:nth-last-child(n + 3) { display: none; }
 }
