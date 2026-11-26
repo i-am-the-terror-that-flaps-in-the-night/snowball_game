@@ -48,8 +48,10 @@ export interface PaintDef extends CosmeticBase {
   trimRoughness?: number;
 }
 
-/** How a decal is drawn and where it goes (entities/plowModels.ts maps it onto each plow's surfaces). */
-export type DecalStyle = 'stripes' | 'flames' | 'snowflake' | 'checker' | 'skull';
+/** How a decal is drawn and where it goes (entities/plowModels.ts maps it onto each plow's surfaces). 'googly' is the
+ *  odd one out: real 3D eyes on the roof with wobbling pupils (entities/plow/googly.ts); its canvas drawing is only the
+ *  shop swatch. 'student' is a sign plate whose text is never mirrored. */
+export type DecalStyle = 'stripes' | 'flames' | 'snowflake' | 'checker' | 'skull' | 'googly' | 'student';
 
 export interface DecalDef extends CosmeticBase {
   slot: 'decal';
@@ -82,7 +84,7 @@ export interface BladeDef extends CosmeticBase {
 }
 
 /** Procedural slam sounds (audio/Audio.ts synth cases with the same names). */
-export type HornSound = 'hornAir' | 'hornClown' | 'hornBoom' | 'hornBell' | 'hornPixel';
+export type HornSound = 'hornAir' | 'hornClown' | 'hornBoom' | 'hornBell' | 'hornPixel' | 'hornDuck' | 'hornKazoo';
 
 export interface HornDef extends CosmeticBase {
   slot: 'horn';
@@ -92,7 +94,7 @@ export interface HornDef extends CosmeticBase {
   icon: string;
 }
 
-export type KillStyle = 'confetti' | 'lightning' | 'coins' | 'snowflakes' | 'pixel' | 'soul' | 'avalanche';
+export type KillStyle = 'confetti' | 'lightning' | 'coins' | 'snowflakes' | 'pixel' | 'soul' | 'avalanche' | 'trombone' | 'participation';
 
 export interface KillDef extends CosmeticBase {
   slot: 'kill';
@@ -120,9 +122,11 @@ export const COSMETICS: readonly CosmeticDef[] = [
   // ---- Decal
   { id: 'decal_none', slot: 'decal', name: 'Clean', blurb: 'Nothing but paint.', price: 0, style: null },
   { id: 'decal_stripes', slot: 'decal', name: 'Racing Stripes', blurb: 'Twin stripes nose to tail.', price: 150, style: 'stripes' },
+  { id: 'decal_student', slot: 'decal', name: 'Student Driver', blurb: 'Lowers expectations. Yours, theirs, the bots\'.', price: 250, style: 'student' },
   { id: 'decal_flames', slot: 'decal', name: 'Hot Rod Flames', blurb: 'Flames down both flanks.', price: 350, style: 'flames' },
   { id: 'decal_snowflake', slot: 'decal', name: 'Snowflake', blurb: 'A crisp six-point crest.', price: 500, style: 'snowflake' },
   { id: 'decal_checker', slot: 'decal', name: 'Checkered Flag', blurb: 'Finish-line bands all round.', price: 800, req: { achievements: 5 }, style: 'checker' },
+  { id: 'decal_googly', slot: 'decal', name: 'Googly Eyes', blurb: 'It sees everything. It understands nothing.', price: 900, req: { stars: 3 }, style: 'googly' },
   { id: 'decal_skull', slot: 'decal', name: 'Jolly Roger', blurb: 'Skull and crossbones. Bots, beware.', price: 1200, req: { stars: 9 }, style: 'skull' },
   // ---- Trail
   { id: 'trail_none', slot: 'trail', name: 'No Trail', blurb: 'Just tyre tracks.', price: 0, style: null, colors: [] },
@@ -144,14 +148,18 @@ export const COSMETICS: readonly CosmeticDef[] = [
   // ---- Horn / slam sound
   { id: 'horn_stock', slot: 'horn', name: 'Snow Crunch', blurb: 'The classic whumpf.', price: 0, sound: null, icon: '❄️' },
   { id: 'horn_air', slot: 'horn', name: 'Air Horn', blurb: 'BWAAAP! Also honks on dash.', price: 250, sound: 'hornAir', icon: '📯' },
+  { id: 'horn_duck', slot: 'horn', name: 'Rubber Duck', blurb: 'Squeak. The bots are not scared. They are concerned.', price: 300, sound: 'hornDuck', icon: '🦆' },
   { id: 'horn_clown', slot: 'horn', name: 'Clown Honk', blurb: 'Honk honk. Deeply humiliating.', price: 400, sound: 'hornClown', icon: '🤡' },
+  { id: 'horn_kazoo', slot: 'horn', name: 'Kazoo', blurb: 'A brass section that ran out of budget.', price: 500, sound: 'hornKazoo', icon: '🎺' },
   { id: 'horn_bell', slot: 'horn', name: 'Bell Clang', blurb: 'Ding! Round over.', price: 600, sound: 'hornBell', icon: '🔔' },
   { id: 'horn_pixel', slot: 'horn', name: '8-Bit', blurb: 'Bleep-bloop arcade slams.', price: 800, req: { achievements: 6 }, sound: 'hornPixel', icon: '👾' },
   { id: 'horn_boom', slot: 'horn', name: 'Thunder Boom', blurb: 'Every slam is a storm.', price: 1200, req: { stars: 9 }, sound: 'hornBoom', icon: '⛈️' },
   // ---- Kill effect
   { id: 'kill_none', slot: 'kill', name: 'Plain Wreck', blurb: 'Just the usual scrap.', price: 0, style: null, colors: [], icon: '💥' },
   { id: 'kill_snow', slot: 'kill', name: 'Snow Globe', blurb: 'A flurry of big flakes.', price: 150, style: 'snowflakes', colors: [0xffffff, 0xcff4ff, 0x9fdcff], icon: '❄️' },
+  { id: 'kill_participation', slot: 'kill', name: 'Participation Trophy', blurb: 'They tried. It is on record now.', price: 250, style: 'participation', colors: [0xffd23a, 0xfff3c4, 0xd9a21a], icon: '🏅' },
   { id: 'kill_confetti', slot: 'kill', name: 'Confetti Pop', blurb: 'Celebrate every wreck.', price: 350, style: 'confetti', colors: [0xff4359, 0xffc531, 0x35c86b, 0x3fa7f0, 0xb05cf0, 0xff8a1f], icon: '🎉' },
+  { id: 'kill_trombone', slot: 'kill', name: 'Sad Trombone', blurb: 'Wah wah wah waaah. Mostly for the bot.', price: 450, style: 'trombone', colors: [0x7f95b3, 0x9aa3ad, 0x5d6672], icon: '📉' },
   { id: 'kill_pixel', slot: 'kill', name: 'Pixel Pop', blurb: 'Game over, man.', price: 600, style: 'pixel', colors: [0x35ff6b, 0xff3bd0, 0x3fd8ff, 0xfff23a], icon: '👾' },
   { id: 'kill_coins', slot: 'kill', name: 'Jackpot', blurb: 'A fountain of gold coins (just for show).', price: 1000, req: { achievements: 10 }, style: 'coins', colors: [0xffd23a, 0xffb000, 0xfff3c4], icon: '🪙' },
   { id: 'kill_lightning', slot: 'kill', name: 'Smite', blurb: 'Lightning strikes the wreck.', price: 1600, req: { stars: 12 }, style: 'lightning', colors: [0x9fe8ff, 0xffffff, 0x4aa8ff], icon: '⚡' },

@@ -241,7 +241,7 @@ export class StyleShop {
       return;
     }
     const c = el('canvas', 'ss-style-canvas', undefined, card.swatch);
-    const emblem = d.style === 'snowflake' || d.style === 'skull';
+    const emblem = d.style === 'snowflake' || d.style === 'skull' || d.style === 'googly';
     c.width = emblem ? 88 : 128;
     c.height = emblem ? 88 : 80;
     const g = c.getContext('2d');

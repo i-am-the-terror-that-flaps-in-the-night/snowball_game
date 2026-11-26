@@ -773,6 +773,7 @@ export abstract class PlowMotion extends PlowVisuals {
     const j = this.jitter;
     this.body.rotation.set(this.pitch, 0, this.roll + (Math.random() - 0.5) * j * 0.15);
     this.body.position.set((Math.random() - 0.5) * j * 0.3, -0.12 * Math.min(1, this.wreckT * 4), (Math.random() - 0.5) * j * 0.3);
+    this.updateGoogly(dt); // the wreck's googly eyes slosh on (Paint Shop decal)
 
     // Char the paint, dim emissive flash.
     const ch = Math.min(1, this.wreckT * 2.5) * 0.8;

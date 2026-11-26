@@ -637,6 +637,51 @@ export class AudioSystem implements AudioAPI {
     lfo.stop(t + dur + 0.02);
   }
 
+  /** A held note following a pitch path ([seconds after t, Hz] points, linear between), with an optional delayed
+   *  vibrato (Hz of depth) and a filter (returned, so a caller can sweep it: the trombone's wah). Joke horns / kills. */
+  private voice(
+    type: OscillatorType, path: readonly (readonly [number, number])[], t: number, dur: number, vol: number, dest: AudioNode,
+    o: { vibHz?: number; vibDepth?: number; vibDelay?: number; filter?: BiquadFilterType; fHz?: number; q?: number; attack?: number; release?: number } = {},
+  ): BiquadFilterNode | null {
+    const ac = this.ac!;
+    const osc = ac.createOscillator();
+    osc.type = type;
+    osc.frequency.setValueAtTime(path[0][1], t);
+    for (let i = 1; i < path.length; i++) osc.frequency.linearRampToValueAtTime(path[i][1], t + path[i][0]);
+    if (o.vibDepth) {
+      const lfo = ac.createOscillator();
+      lfo.frequency.value = o.vibHz ?? 6;
+      const lg = ac.createGain();
+      const d0 = t + (o.vibDelay ?? 0);
+      lg.gain.setValueAtTime(0, t);
+      lg.gain.setValueAtTime(0, d0);
+      lg.gain.linearRampToValueAtTime(o.vibDepth, Math.max(d0 + 0.05, d0 + (t + dur - d0) * 0.5));
+      lfo.connect(lg).connect(osc.frequency);
+      lfo.start(t);
+      lfo.stop(t + dur + 0.03);
+    }
+    let node: AudioNode = osc;
+    let f: BiquadFilterNode | null = null;
+    if (o.filter) {
+      f = ac.createBiquadFilter();
+      f.type = o.filter;
+      f.frequency.setValueAtTime(o.fHz ?? 1000, t);
+      f.Q.value = o.q ?? 1;
+      node = node.connect(f);
+    }
+    const attack = o.attack ?? 0.01;
+    const release = Math.min(o.release ?? 0.06, dur * 0.5);
+    const g = ac.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + attack);
+    g.gain.setValueAtTime(vol, t + dur - release);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    node.connect(g).connect(dest);
+    osc.start(t);
+    osc.stop(t + dur + 0.03);
+    return f;
+  }
+
   /** Returns duration in seconds. */
   private synth(name: SoundName, t: number, vol: number, p: number): number {
     const o = this.out(vol);
@@ -971,6 +1016,68 @@ export class AudioSystem implements AudioAPI {
         this.noise(t + 0.27, 0.2, 0.25, o, 'lowpass', 1800, 300, 0.7, 0.001, 0.25);
         return 0.55;
       }
+      case 'hornDuck': {
+        // rubber duck: a reedy squeeze ("squee", up then down) and a shorter release ("eek"), each with a breath of air
+        const squeak = (at: number, dur: number, path: readonly (readonly [number, number])[], v: number, formant: number) => {
+          const pp = path.map(([s, f]) => [s, f * p] as const);
+          this.voice('square', pp, at, dur, v * 0.6, o, { filter: 'bandpass', fHz: formant * p, q: 1.3, vibHz: 31, vibDepth: 70, attack: 0.008, release: 0.045 });
+          this.voice('sine', pp, at, dur, v, o, { vibHz: 31, vibDepth: 50, attack: 0.008, release: 0.045 });
+          this.noise(at, dur * 0.9, v * 0.3, o, 'bandpass', (formant + 900) * p, formant * p, 2, 0.008);
+        };
+        squeak(t, 0.18, [[0, 1150], [0.04, 1520], [0.12, 1380], [0.18, 1080]], 0.11, 2300);
+        squeak(t + 0.22, 0.11, [[0, 980], [0.03, 1260], [0.11, 880]], 0.09, 2100);
+        return 0.36;
+      }
+      case 'hornKazoo': {
+        // kazoo: a short blip, then a scooped toot that droops at the end; buzzy saw + square through two nasal formants
+        const toot = (at: number, dur: number, path: readonly (readonly [number, number])[], v: number) => {
+          const pp = path.map(([s, f]) => [s, f * p] as const);
+          this.voice('sawtooth', pp, at, dur, v, o, { filter: 'bandpass', fHz: 1050 * p, q: 2.2, vibHz: 6.5, vibDepth: 7, vibDelay: 0.08, attack: 0.015, release: 0.06 });
+          this.voice('square', pp, at, dur, v * 0.6, o, { filter: 'bandpass', fHz: 2600 * p, q: 4, vibHz: 6.5, vibDepth: 7, vibDelay: 0.08, attack: 0.015, release: 0.06 });
+          this.noise(at, dur, v * 0.18, o, 'bandpass', 2200 * p, 1900 * p, 3, 0.02);
+        };
+        toot(t, 0.12, [[0, 255], [0.04, 290], [0.12, 288]], 0.34);
+        toot(t + 0.16, 0.48, [[0, 262], [0.07, 312], [0.34, 318], [0.48, 276]], 0.38);
+        return 0.66;
+      }
+      // ---- Paint Shop joke kill effects
+      case 'sadTrombone': {
+        // "wah wah wah waaah": four descending semitones through a plunger-mute wah (a resonant lowpass swept open
+        // and shut per note); the last is long, with a growing vibrato, a second wah and a wobbling slide down
+        const notes = [62, 61, 60, 59];
+        notes.forEach((n, i) => {
+          const f = midi(n) * p;
+          const at = t + i * 0.44;
+          const last = i === notes.length - 1;
+          const dur = last ? 1.45 : 0.4;
+          const path: readonly (readonly [number, number])[] = last
+            ? [[0, f], [0.3, f], [0.75, f * 0.97], [1.45, f * 0.9]]
+            : [[0, f * 0.985], [0.05, f], [0.4, f * 0.99]];
+          for (const [type, v] of [['sawtooth', 0.2], ['square', 0.07]] as const) {
+            const wah = this.voice(type, path, at, dur, v, o, { filter: 'lowpass', fHz: 320, q: 5, vibHz: 5.2, vibDepth: last ? f * 0.04 : 0, vibDelay: 0.3, attack: 0.03, release: last ? 0.5 : 0.08 });
+            if (!wah) continue;
+            wah.frequency.setValueAtTime(320, at);
+            wah.frequency.exponentialRampToValueAtTime(1700, at + 0.12);
+            if (last) {
+              wah.frequency.exponentialRampToValueAtTime(900, at + 0.55);
+              wah.frequency.exponentialRampToValueAtTime(1300, at + 0.8);
+              wah.frequency.exponentialRampToValueAtTime(350, at + dur);
+            } else {
+              wah.frequency.exponentialRampToValueAtTime(500, at + dur);
+            }
+          }
+        });
+        return 0.44 * 3 + 1.5;
+      }
+      case 'politeClap':
+        // participation trophy: a polite "ding-ding" and a sparse little golf clap
+        this.bell(1760 * p, t, 0.45, 0.14, o);
+        this.bell(1760 * p, t + 0.15, 0.7, 0.14, o);
+        for (let i = 0; i < 9; i++) {
+          const at = t + 0.3 + i * 0.075 + Math.random() * 0.04;
+          this.noise(at, 0.025 + Math.random() * 0.015, 0.22 * (1 - i / 11), o, 'bandpass', 1300 + Math.random() * 1300, 900, 1.4, 0.001, 1.2);
+        }
+        return 1.1;
       case 'thud':
         // BRUTUS Ground Pound: crunchy impact, a sub-bass drop and a snowy rumble rolling outward
         this.noise(t, 0.08, 0.8, o, 'bandpass', 900 * p, 300, 1.2, 0.001);
