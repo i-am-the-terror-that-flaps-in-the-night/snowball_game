@@ -50,6 +50,7 @@ node scripts/ui-tour.mjs /tmp/ui       # screenshot every menu screen (hub tabs,
 node scripts/combat-probe.mjs          # slam / ram / boss numbers
 node scripts/brawl-probe.mjs /tmp/brawl-probe --noshots # Brawl: bot fights, dash/whirl numbers, respawn, match end
 node scripts/meta-probe.mjs            # Paint Shop, Trophies, stars + Hard mode, Daily run + results screens
+node scripts/comedy-probe.mjs /tmp/comedy  # comedy layer: emotes, boss heckles, twins, leaflet, cowards, hats, Ω's slides, wreck report
 node scripts/donald-probe.mjs          # arena 5 + THE DONALD: every attack, phase 2, model / stage / crowd shots
 node scripts/legend-probe.mjs legend 12   # balance: autopilot player at upgrade level 12 vs a Legend lobby
 node scripts/render-probe.mjs baseline    # deterministic render metrics + pixel-diff gate (then: compare); the

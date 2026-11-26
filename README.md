@@ -41,6 +41,9 @@ bound). In menus the gamepad d-pad / stick moves, A selects and B goes back.
   buy, level to ★10, equip and see on your plow. Bosses, Hard clears, Survival boss waves and Brawl podiums drop gear.
 - **Destructible props:** crates and ice blocks that you, a charging boss or a bot you knock flying can smash.
 - **Meta:** challenge stars, 50 trophies, a Paint Shop, lifetime stats, save export / import.
+- **Comedy layer:** bosses heckle you mid-fight (FROSTBYTE reads ads, THE GRINDER talks sat-nav, the twins argue,
+  MEGAPLOW Ω presents slides), bots pop emotes and run from huge snowballs, and the wreck screen names your cause of
+  death. Switch it off in Settings.
 
 ## Docs
 
@@ -50,4 +53,5 @@ bound). In menus the gamepad d-pad / stick moves, A selects and B goes back.
 - [docs/duel.md](docs/duel.md): hosting / joining, the duel garage and catch-up, netcode
 - [docs/development.md](docs/development.md): project layout, tests, headless probes, the balance harness
 - [docs/balance.md](docs/balance.md): balance numbers and the reasoning behind them
+- [docs/comedy.md](docs/comedy.md): boss heckles, bot emotes, cowards, Ω's slide deck, the wreck report
 - [docs/history.md](docs/history.md): how the game got here, from the snowball-cannon base defense to today
