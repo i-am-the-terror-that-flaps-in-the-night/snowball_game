@@ -729,6 +729,8 @@ export type SoundName =
   | 'thud'
   // Paint Shop horns (slam sound cosmetics)
   | 'hornAir' | 'hornClown' | 'hornBoom' | 'hornBell' | 'hornPixel'
+  // Paint Shop joke cosmetics (rubber duck + kazoo horns, Sad Trombone + Participation Trophy kill effects)
+  | 'hornDuck' | 'hornKazoo' | 'sadTrombone' | 'politeClap'
   // Terrain / biomes (level overhaul)
   | 'jump' | 'land' | 'airSlam' | 'lavaBurn'
   // PROTOCOL C finale: the crowd digging out of the snow, roaring
