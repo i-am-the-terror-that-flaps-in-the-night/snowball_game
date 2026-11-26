@@ -871,6 +871,9 @@ export interface BrawlEntry {
 
 export interface BrawlHud {
   timeLeft: number;
+  /** Brawl sim seconds since the match started (countdown included; stops while paused). Cosmetic timers such as
+   *  the lobby chat (brawl/BrawlChat.ts) run on it. */
+  clock: number;
   killTarget: number;
   /** Sorted by kills desc, then deaths asc. */
   leaderboard: BrawlEntry[];

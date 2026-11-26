@@ -89,6 +89,7 @@ export class BrawlManager extends BrawlAI implements BrawlAPI {
     const h = this.hudObj;
     const plow = this.ctx.plow;
     h.timeLeft = Math.max(0, this.timeLeft);
+    h.clock = this.time;
     h.killTarget = BRAWL_KILL_TARGET;
     if (this.player) this.player.entry.alive = !plow.dead;
     this.sortBoard();
