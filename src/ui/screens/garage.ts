@@ -4,6 +4,7 @@ import { GEAR_QUIPS } from '../../config/comedy';
 import { UPGRADE_BY_ID, type UpgradeCategory, type UpgradeDef, type UpgradeId } from '../../config/upgrades';
 import { GEAR, GEAR_MAX_LEVEL, GEAR_SLOTS, RARITY_COLOR, grantLabel, type GearDef, type GearSlot } from '../../config/gear';
 import { PLOWS } from '../../config/plows';
+import { keyLabel, type Action } from '../../core/input';
 import { ENEMIES, type EnemyDef, type EnemyType } from '../../config/enemies';
 import type { DuelWallet, ShopWallet } from '../../duel/DuelWallet';
 import { ENEMY_ICON, bossColor, bossCount, el, fmt, hex, restart } from '../uiKit';
@@ -74,7 +75,7 @@ export interface GarageDeps {
 }
 
 /** Tab labels, affordable-upgrade badges and the info line under the tabs. */
-export function refreshTabs(ui: Pick<GarageDeps, 'shop' | 'tabBtns' | 'lineSections' | 'cards' | 'gearCards' | 'shopTab' | 'tabBlurb' | 'tabTraits'>): void {
+export function refreshTabs(ui: Pick<GarageDeps, 'ctx' | 'shop' | 'tabBtns' | 'lineSections' | 'cards' | 'gearCards' | 'shopTab' | 'tabBlurb' | 'tabTraits'>): void {
   const p = ui.shop();
   const plow = PLOWS[p.plow];
   const line = ui.tabBtns.get('line');
@@ -98,8 +99,19 @@ export function refreshTabs(ui: Pick<GarageDeps, 'shop' | 'tabBtns' | 'lineSecti
   const tab = SHOP_TABS.find((t) => t.id === ui.shopTab)!;
   ui.tabTraits.textContent = '';
   if (tab.id === 'line') {
-    ui.tabBlurb.textContent = `${plow.name} only: these upgrades work while you drive it.`;
-    for (const t of plow.traits) el('li', '', t, ui.tabTraits);
+    // Onboarding: how it plays and what each key does, in plain words; the full numbers fold away under MORE.
+    ui.tabBlurb.textContent = `${plow.pitch} The upgrades below work while you drive ${plow.name}.`;
+    const key = (a: Action) => keyLabel(ui.ctx.input.keysFor(a)[0] ?? '?');
+    const rows: [string, string][] = [[key('slam'), plow.kit.space], [key('whirl'), plow.kit.e], [key('ability'), plow.kit.f], ['ULT', plow.kit.ult]];
+    for (const [k, text] of rows) {
+      const li = el('li', 'ss-kit-row', undefined, ui.tabTraits);
+      el('kbd', 'ss-kit-key', k, li);
+      el('span', '', text, li);
+    }
+    const more = el('details', 'ss-kit-more', undefined, el('li', 'ss-kit-more-li', undefined, ui.tabTraits));
+    el('summary', '', 'MORE · every number', more);
+    const list = el('ul', 'ss-kit-traits', undefined, more);
+    for (const t of plow.traits) el('li', '', t, list);
   } else {
     ui.tabBlurb.textContent = tab.blurb;
   }

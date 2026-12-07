@@ -424,6 +424,8 @@ await session('menus', async () => {
   await shot('01-menu');
   // The BRAWL tile lives in the hub's PLAY pane (the default tab). A missed click must fail the probe.
   const lobby = await ev(() => {
+    // Brawl opens after the first arena on a new save (ui/unlocks.ts): play as an old save with everything open.
+    window.__game.ctx.progression.data.rosterOpen = true;
     const b = document.querySelector('.ss-tile[data-tile="brawl"]');
     if (!b || b.offsetParent === null) return 'no visible BRAWL tile';
     b.click();

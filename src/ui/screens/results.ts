@@ -12,6 +12,8 @@ import { renderLoot } from '../LootReveal';
 import type { Story } from '../Story';
 import { el, fmt, starsHtml, storyQuote, type BtnFn } from '../uiKit';
 import { formatRunTime } from '../../meta/protocol';
+import { PLOWS } from '../../config/plows';
+import { PLOW_ORDER, plowArena } from '../unlocks';
 
 export interface ResultDeps {
   ctx: GameContext;
@@ -103,6 +105,7 @@ export function renderResult(ui: ResultDeps, sum: RunSummary, win: boolean): voi
     el('span', '', '🔓 New arena unlocked: ', u);
     el('b', '', sum.unlockedZoneName, u);
   }
+  if (win && sum.firstClear && !sum.hard && !sum.survival) unlockReveal(ui, ui.ctx.zone?.index ?? -1);
 
   const btns = el('div', 'ss-result-btns', undefined, p);
   if (win) {
@@ -232,4 +235,35 @@ function renderWreck(p: HTMLElement, sum: RunSummary): void {
   el('span', '', w.cause, cause);
   el('div', 'ss-wreck-claim', w.claim, box);
   el('div', 'ss-wreck-tip', `💡 Tip: ${w.tip}`, box);
+}
+
+/** A first arena clear on the staged roster (ui/unlocks.ts): the plow it opens, with a DRIVE IT button, and the modes
+ *  it opens on the menu. A first clear happens once per save, so this shows once (again after RESET SAVE). Old saves
+ *  with every plow already open (rosterOpen) see nothing. */
+function unlockReveal(ui: ResultDeps, arena: number): void {
+  const prog = ui.ctx.progression;
+  if (arena < 0 || prog.data.rosterOpen) return;
+  const p = ui.resultPanel;
+  const kind = PLOW_ORDER.find((k) => plowArena(k) === arena);
+  if (kind) {
+    const def = PLOWS[kind];
+    const box = el('div', 'ss-unlock ss-unlock-plow', undefined, p);
+    el('span', 'ss-unlock-plow-icon', def.icon, box);
+    const txt = el('span', 'ss-unlock-plow-txt', undefined, box);
+    el('span', 'ss-unlock-plow-h', 'NEW PLOW UNLOCKED', txt);
+    el('b', '', def.name, txt);
+    el('span', 'ss-unlock-plow-tag', def.tagline, txt);
+    const drive = ui.btn(prog.data.plow === kind ? '✓ DRIVING' : 'DRIVE IT ▶', 'ss-ice ss-unlock-drive', () => {
+      prog.setPlow(kind);
+      ui.ctx.stats = prog.computeStats();
+      ui.ctx.plow.applyStats(ui.ctx.stats);
+      drive.textContent = '✓ DRIVING';
+    }, box, 'buy');
+  }
+  const modes = arena === 0 ? 'Brawl · Survival · Daily · Paint Shop' : arena === 1 ? 'Online Duel' : '';
+  if (modes) {
+    const u = el('div', 'ss-unlock ss-unlock-modes', undefined, p);
+    el('span', '', '🔓 New on the menu: ', u);
+    el('b', '', modes, u);
+  }
 }

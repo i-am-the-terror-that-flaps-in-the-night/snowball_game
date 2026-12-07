@@ -125,10 +125,33 @@ export interface SaveData {
   gearPrices?: number;
   /** PROTOCOL C (meta/protocol.ts): clear, best time, best wave, the live run's checkpoint. */
   protocol?: ProtocolSave;
+  /** Staged plow roster (ui/unlocks.ts plowUnlocked): 1 on every save made or loaded since it shipped. A stored save
+   *  without it predates the roster. */
+  roster?: number;
+  /** Every plow open regardless of arena clears: a save that already had progress before the staged roster shipped
+   *  (nothing is taken away from it). */
+  rosterOpen?: boolean;
+}
+
+/** Roster rule version (SaveData.roster). */
+export const ROSTER_V = 1;
+
+/** A stored save had played before (any kill, coin, brawl or clear): used to open the full roster on old saves. */
+function hadProgress(p: Partial<SaveData>): boolean {
+  const zones = p.zones && typeof p.zones === 'object' ? Object.values(p.zones) : [];
+  return (p.totalKills ?? 0) > 0 || (p.totalCoinsEarned ?? 0) > 0 || (p.brawlMatches ?? 0) > 0 || zones.some((z) => z?.cleared === true);
+}
+
+/** Stamp the roster version; a save from before the staged roster with progress keeps every plow open. */
+function migrateRoster(d: SaveData, stored: Partial<SaveData>): void {
+  if (stored.roster === undefined && hadProgress(stored)) d.rosterOpen = true;
+  else d.rosterOpen = stored.rosterOpen === true ? true : undefined;
+  if (!d.rosterOpen) delete d.rosterOpen;
+  d.roster = ROSTER_V;
 }
 
 function freshSave(): SaveData {
-  return { version: 1, coins: 0, upgrades: {}, unlockedZones: 1, zones: {}, totalKills: 0, totalCoinsEarned: 0, muted: false, brawlMatches: 0, brawlWins: 0, brawlBestStreak: 0, brawlBestKills: 0, plow: 'classic', gearPrices: GEAR_PRICE_REV };
+  return { version: 1, coins: 0, upgrades: {}, unlockedZones: 1, zones: {}, totalKills: 0, totalCoinsEarned: 0, muted: false, brawlMatches: 0, brawlWins: 0, brawlBestStreak: 0, brawlBestKills: 0, plow: 'classic', gearPrices: GEAR_PRICE_REV, roster: ROSTER_V };
 }
 
 const EXPORT_PREFIX = 'SPS1:';
@@ -282,6 +305,7 @@ function sanitizeSave(raw: unknown): SaveData | null {
   if (p.protocol !== undefined) out.protocol = sanitizeProtocol(p.protocol);
   // An imported save without the field predates the price cuts (freshSave's default must not mask that).
   out.gearPrices = typeof p.gearPrices === 'number' && Number.isFinite(p.gearPrices) ? Math.max(0, Math.floor(p.gearPrices)) : 0;
+  migrateRoster(out, { roster: typeof p.roster === 'number' ? p.roster : undefined, rosterOpen: p.rosterOpen === true, totalKills: out.totalKills, totalCoinsEarned: out.totalCoinsEarned, brawlMatches: out.brawlMatches, zones: out.zones });
   refundRepricedGear(out);
   refundItemStats(out);
   return out;
@@ -312,6 +336,7 @@ export class Progression {
           refundRepricedGear(d);
           refundItemStats(d);
           openClearedArenas(d);
+          migrateRoster(d, parsed);
           if (d.protocol !== undefined) d.protocol = sanitizeProtocol(d.protocol);
           return d;
         }

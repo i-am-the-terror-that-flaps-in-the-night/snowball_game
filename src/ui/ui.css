@@ -1817,3 +1817,31 @@
 .ss-wreck-claim { margin-top: 3px; color: var(--ink-soft); font-style: italic; font-size: 13px; }
 .ss-wreck-tip { margin-top: 5px; color: var(--hazard); font-size: 13px; font-weight: 600; }
 @keyframes ss-wreck-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ------------------------------------------------------------ staged roster: the new-plow reveal (results) */
+.ss-unlock-plow { gap: 14px; padding: 10px 14px 10px 12px; background: linear-gradient(100deg, var(--hazard), color-mix(in srgb, var(--hazard) 70%, #fff)); animation-delay: 0.85s; text-align: left; }
+.ss-unlock-plow-icon { font-size: 40px; line-height: 1; filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.35)); animation: ss-plow-reveal 0.9s 1s both cubic-bezier(0.2, 1.6, 0.4, 1); }
+.ss-unlock-plow-txt { display: flex; flex-direction: column; gap: 1px; }
+.ss-unlock-plow-h { font-size: 11px; letter-spacing: 0.18em; opacity: 0.75; }
+.ss-unlock-plow-txt b { font-size: 22px; letter-spacing: 0.04em; }
+.ss-unlock-plow-tag { font-family: var(--body, inherit); font-weight: 600; font-size: 12px; opacity: 0.85; max-width: 300px; }
+.ss-unlock-drive { margin-left: 6px; padding: 8px 14px; font-size: 14px; }
+.ss-unlock-modes { animation-delay: 1.05s; }
+@keyframes ss-plow-reveal { 0% { transform: scale(0) rotate(-30deg); } 100% { transform: none; } }
+/* A plow the staged roster hasn't opened yet: a dark silhouette with what opens it. */
+.ss-plow-card.locked { cursor: not-allowed; background: color-mix(in srgb, var(--slab-2) 70%, #000); }
+.ss-plow-card.locked:hover { box-shadow: inset 0 0 0 2px var(--line); }
+.ss-plow-card.locked .ss-plow-icon { filter: brightness(0) drop-shadow(0 0 1px rgba(255, 255, 255, 0.55)); opacity: 0.8; }
+.ss-plow-card.locked .ss-plow-name { opacity: 0.55; }
+.ss-plow-card.locked .ss-plow-tag { color: var(--hazard); opacity: 1; font-weight: 700; }
+/* Staged modes: a locked tile drops its NEW badge and its "hot" pulse. */
+.ss-tile.locked .ss-tile-tag { display: none; }
+.ss-tile.locked.hot { animation: none; }
+.ss-tile.locked { cursor: not-allowed; }
+/* Garage plow tab: the kit in plain words (one row per key), the full trait numbers folded under MORE. */
+.ss-tab-traits .ss-kit-row { flex: 1 1 100%; display: flex; gap: 10px; align-items: baseline; padding: 3px 9px; font-size: 12.5px; }
+.ss-kit-key { flex: 0 0 auto; min-width: 46px; text-align: center; padding: 1px 6px; font: 800 11px/1.5 var(--display); letter-spacing: 0.06em; color: var(--ink-inv); background: var(--acc, var(--hazard)); }
+.ss-tab-traits .ss-kit-more-li { flex: 1 1 100%; padding: 0; background: none; }
+.ss-kit-more summary { cursor: pointer; padding: 3px 9px; font: 700 11px var(--display); letter-spacing: 0.12em; color: var(--ink-soft); }
+.ss-kit-traits { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.ss-kit-traits li { padding: 2px 9px; background: var(--slab-3); font-size: 11.5px; color: var(--ink); }
