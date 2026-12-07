@@ -1,4 +1,4 @@
-/** Starter plows. Picked in the Garage; all are free. Each multiplies the shared garage stats and has its own
+/** Starter plows. Picked in the Garage; all are free, opened one per cleared arena on a new save (ui/unlocks.ts). Each multiplies the shared garage stats and has its own
  *  exclusive upgrade line (Classic: the 'classic' category, Inferno fire on F; VOLT-9: the 'volt' category, Thunderclap on F;
  *  BRUTUS: the 'brute' category, Ground Pound on F; ISOTOPE: the 'isotope' category, Meltdown on F; REVENANT: the
  *  'revenant' category, Soul Grasp on F). */
@@ -9,8 +9,12 @@ export interface PlowDef {
   name: string;
   icon: string;
   tagline: string;
-  /** Short perks / drawbacks: the picker card's tooltip and the chips on the Garage's plow-line tab. */
+  /** Short perks / drawbacks: the picker card's tooltip and the Garage plow tab's MORE list (the full numbers). */
   traits: string[];
+  /** Onboarding (the Garage plow tab's summary, the first-drive field tips): one line on how it plays, and one line
+   *  per key. Plain words, no numbers: the traits carry the detail. */
+  pitch: string;
+  kit: { space: string; e: string; f: string; ult: string };
   hpMult: number;
   speedMult: number;
   accelMult: number;
@@ -48,6 +52,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'Classic Plow',
     icon: '🚜',
     tagline: 'The close-range assassin: run rings round them, slam a new bot every time to build a STREAK, then rush in and SHOCKWAVE the lot.',
+    pitch: 'Build a snowball, slam a new bot every time to stack STREAK, then finish with a SHOCKWAVE.',
+    kit: {
+      space: 'tap: SLAM your snowball · hold + release: PLOW RUSH into the pack',
+      e: 'WHIRLWIND: pull nearby bots in, then blast them away',
+      f: 'INFERNO: a cone of fire that ends in a fireball',
+      ult: 'FIRESTORM: fire damage fills the 🔥 bar; full, F sets the whole area ablaze',
+    },
     traits: [
       '+15% HP · sturdy: takes 20% less knockback · full slam damage, +5.5% more per Packed Ice level past 4',
       'SPACE tap: SLAM your snowball, as always; every bot it hits packs a ❄ snow chunk (max 10), and a slam that lands gives +20% speed for 1 s',
@@ -72,6 +83,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'VOLT-9',
     icon: '⚡',
     tagline: 'A quick, twitchy rover under a crackling coil tower. No blade, all voltage.',
+    pitch: 'Fast and fragile: hit from range, keep moving, never park next to a bot.',
+    kit: {
+      space: 'hold: ARC LANCE, lightning that chains through a crowd',
+      e: 'STATIC FIELD: a stun field that rides with you for a moment',
+      f: 'THUNDERCLAP: a lightning blast around you (costs a little HP)',
+      ult: 'SUPERCELL: damage fills the bar; full, F calls three waves of sky lightning',
+    },
     traits: ['True ranged: the Arc Lance reaches 14 m (~20 m late) and you reverse at 80% speed while it fires', 'Duel: the lance hits 40% softer bumper to bumper (full again 5 m out): keep your distance', '+12% speed, +25% acceleration, +20% dash', '+15% damage (overcharged coils), -5% HP', 'SPACE (hold): Arc Lance chains lightning through up to 7 bots, can PARALYSE, and grounds into lone bots for 1.75x, bosses for 2.6x · E: Static Field, a pulsing stun field that rides with you for 2.5 s', 'F: Thunderclap storm (free, costs HP) · damage builds SUPERCELL: 3 waves of sky lightning'],
     hpMult: 0.95,
     speedMult: 1.12,
@@ -87,6 +105,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'BRUTUS',
     icon: '🦏',
     tagline: 'Tracked wrecking mech. Two piston fists, two buzzsaws, no patience.',
+    pitch: 'A heavy brawler: get in close, keep punching, shrug off the hits.',
+    kit: {
+      space: 'hold: WRECKING FIST, a nonstop punch combo',
+      e: 'SAW CHARGE: buzzsaws out, rip through everything in a line',
+      f: 'GROUND POUND: a shockwave that hammers every bot around you',
+      ult: 'EARTHQUAKE: damage fills the bar; full, F rolls three shockwaves out',
+    },
     traits: ['+35% HP, +20% damage', 'Heavy: takes half knockback and pull', '-8% acceleration, -10% dash', 'SPACE (hold): rapid Wrecking Fist combo, no cooldown: every landed jab staggers and cracks armour; E: Saw Charge', 'F: Ground Pound shockwave (free)', 'Damage builds EARTHQUAKE: full = 3 rolling shockwaves'],
     hpMult: 1.35,
     speedMult: 1,
@@ -102,6 +127,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'ISOTOPE',
     icon: '☢️',
     tagline: 'A nuclear flatbed with a glowing reactor on its back. No blade; everything it hoses glows, then falls apart.',
+    pitch: 'Poison the field: soak bots in radiation and let it burn while you move on.',
+    kit: {
+      space: 'hold: RAD SPRAYER, a toxic hose; dosed bots glow, burn and take more damage',
+      e: 'FALLOUT TRAIL: lay toxic puddles that grip and burn',
+      f: 'MELTDOWN: a toxic blast around you that leaves a glowing pool',
+      ult: 'NUKE: radiation damage fills the ☢ bar; full, F drops a nuke',
+    },
     traits: ['Specialist: zone control, damage over time and tank-buster', 'Irradiated bots take +30% damage, burn, and hit you 20% softer (lead lining)', 'Tank-buster: radiation burn also eats 0.5% of max HP per second (bots counted up to 1500 HP; the bigger the plow, the harder it burns)', '+5% speed, +20% HP', 'SPACE (hold): Rad Sprayer soaks bots in a RAD DOSE that burns for 8-15 s and spreads · E: Fallout Trail of gripping toxic puddles for 4 s', 'F: Meltdown blast + fallout pool (free) · radiation builds Critical Mass: full = NUKE on F'],
     hpMult: 1.2, // ISOTOPE buff by request (secondary to the Rad Sprayer): 1.1 -> 1.2
     speedMult: 1.05,
@@ -117,6 +149,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'ARSENAL',
     icon: '🎯',
     tagline: 'Two giant front wheels, a hovering gyro core and a magnetic laser emitter on the nose. No blade, no snowball: a mid-range disruptor that keeps the fight at the end of its beam.',
+    pitch: 'Keep them at the end of your beam: pin bots with the laser, shove them back, pull them in.',
+    kit: {
+      space: 'hold: MAG LASER, a piercing beam that tugs bots toward you',
+      e: 'MAG REPULSOR: a forward wave, a big hit and a big shove',
+      f: 'POLARITY BURST: drag every bot nearby into one point, then detonate',
+      ult: 'SINGULARITY: damage fills the bar; full, F opens a black hole',
+    },
     traits: ['No snowball: SPACE = Mag Laser (hold: ~12 fat laser bolts a second straight off the nose, out to ~10 m, piercing every bot in line and tugging them in)', 'E = Mag Repulsor (forward wave, big hit + knockback) · F = Polarity Burst', '+10% speed, -10% HP', 'Damage builds SINGULARITY: a black hole that swallows the fight, 40 m pull'],
     hpMult: 0.9,
     speedMult: 1.1,
@@ -132,6 +171,13 @@ export const PLOWS: Record<PlowKind, PlowDef> = {
     name: 'PHANTOM',
     icon: '💀',
     tagline: 'A spectral reaper-car: floating armour, twin wraith claws and a reliquary of stolen souls. It reaps the living and leads the dead.',
+    pitch: 'Haunt them, steal their souls, then reap the pile.',
+    kit: {
+      space: 'hold: REAP, wraith claws rake both sides; every third swing is a big one',
+      e: 'PHASE: go spectral through bots (nothing touches you), then a ghostfire blast',
+      f: 'SOUL GRASP: spend 3 souls; chains yank every Haunted bot to you',
+      ult: 'THE WILD HUNT: damage fills the ⚰️ bar; full, F rides out with spectral riders',
+    },
     traits: [
       'Specialist: a hit-and-run reaper. Haunt bots by phasing THROUGH them, then reap the pack; base HP (the Classic has +15%), +8% speed, no real ranged attack',
       'SOULS (0-10, the Reliquary): +1 a wreck (bosses / rivals +2), +1 a bot phased through (max 3 a Phase) · Duel: +1 per 10% of the foe\'s HP you deal',

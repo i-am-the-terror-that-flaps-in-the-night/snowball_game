@@ -201,8 +201,8 @@ describe('STREAK in Combat (tap and rush slams)', () => {
     const waveY = (bank: number) => {
       const r = rig(row(), { snowTop: (x, z) => (Math.hypot(x - 40, z - 5) > 1 ? bank : 0) });
       for (const x of [0, 10, 20, 30, 40]) r.c.tapSlam(x, 5, 1.5, 0);
-      const waves = (r.c as unknown as { classic: { shock: { waves: { root: THREE.Group }[] } } }).classic.shock.waves;
-      return Math.max(...waves.filter((w) => w.root.visible).map((w) => w.root.position.y));
+      const waves = (r.c as unknown as { classic: { fireVis: { rings: { rings: { mesh: THREE.Mesh }[] } } } }).classic.fireVis.rings.rings;
+      return Math.max(...waves.filter((w) => w.mesh.visible).map((w) => w.mesh.position.y));
     };
     expect(waveY(0.7)).toBeCloseTo(0.8);
     // a wall or deck next to it never lifts the wave into the air

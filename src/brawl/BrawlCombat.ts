@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { SLAM_DAMAGE_K } from '../core/types';
+import { ARENA, SLAM_DAMAGE_K } from '../core/types';
 import { BRAWL_KILL_COINS, BRAWL_KILL_TARGET, BRAWL_RESPAWN, BRAWL_SHUTDOWN_PER_STREAK, BRAWL_TAUNTS, BRAWL_HIT_CAP, BRAWL_PLAYER_HIT_CAP, brawlHit, STREAK_TIERS, streakMult } from '../config/brawl';
 import { BLADE_Z, getDebrisDarkMaterial, getDebrisGeometry, instancedDepthMaterial } from './models';
 import { VOLT_CLAP_CD, VOLT_CLAP_DMG, VOLT_CLAP_KB, VOLT_CLAP_R, VOLT_CLAP_STUN } from './voltRival';
@@ -7,6 +7,9 @@ import { POUND_CD, POUND_DMG, POUND_KB, POUND_R, POUND_RIM_FRAC, POUND_STUN, POU
 import { RIVAL_R, SLAM_WIND, SLAM_CD, DASH_T, SHIELD_COS, KILL_CREDIT_WINDOW, clamp, pick, type Method, type Fighter, type Debris } from './shared';
 import type { Rival } from './rival';
 import { BrawlVisuals } from './BrawlVisuals';
+import { kickScale } from '../entities/plow/kick';
+import { RivalWrecks } from './rivalWreck';
+import { snowRide } from '../world/terrainMotion';
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -14,6 +17,19 @@ const _v2 = new THREE.Vector3();
 /* Snowdome Brawl: rival moves (dash, whirl, slam, Thunderclap, Ground Pound), damage, kill credit, wrecks, respawns. */
 
 export abstract class BrawlCombat extends BrawlVisuals {
+  /** Motion pass (docs/motion-pass.md): hit sparks / impact frames on rivals, and their tumbling wrecks. */
+  protected readonly wrecks = new RivalWrecks(
+    {
+      ctx: this.ctx,
+      sfx: (n, x, z, vol, pitch) => this.sfx(n, x, z, vol, pitch),
+      inLava: (x, z) => this.lava.list.length > 0 && this.lava.hit(x, z),
+      ground: (x, z, y) => this.wreckGround(x, z, y),
+      near: (x, z, d) => this.near(x, z, d),
+      burst: (r, x, y, z, gy, vx, vz, sunk) => this.wreckBurst(r, x, y, z, gy, vx, vz, sunk),
+    },
+    ARENA,
+  );
+
   /* ================================================================== moves */
 
   /** Metres a dash started now covers, plus the braking glide after it (a dash ignores lava braking until it ends). */
@@ -26,6 +42,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
     r.dashT = DASH_T;
     r.dashCd = r.s.dashCd;
     r.speed = Math.max(r.speed, 0) + r.s.dashPower;
+    r.sus.kick(r.rig.tune, 0.8, kickScale());
     this.sfx('dash', r.position.x, r.position.z, 0.8);
   }
 
@@ -56,6 +73,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
     const pz = r.position.z;
     const R = VOLT_CLAP_R;
     const dmg = VOLT_CLAP_DMG * this.dmgMult(r);
+    r.sus.kick(r.rig.tune, 0.6, kickScale());
     const seen = this.near(px, pz, 90);
     if (seen) {
       _v.set(px, 24, pz);
@@ -106,6 +124,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
    *  player is hit through combat.hitPlow (shield can't block it; i-frames / spawn protection apply). */
   protected groundPound(r: Rival): void {
     const ctx = this.ctx;
+    r.sus.land(r.rig.tune, 12, kickScale()); // the hop lands hard
     const px = r.position.x;
     const pz = r.position.z;
     const R = POUND_R;
@@ -195,6 +214,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
       const kb = (10 + 6 * br) * (r.s.avalanche ? 1.6 : 1);
       this.hitFighter(f, r.f, dmg, 'slam', nx * kb, nz * kb, kb, false, r.position.x, r.position.z);
     }
+    r.sus.kick(r.rig.tune, 1, kickScale()); // slam recoil
     // Ball shatters.
     const vol = r.ballVol;
     r.ballVol = 0;
@@ -285,6 +305,8 @@ export abstract class BrawlCombat extends BrawlVisuals {
     r.flashT = 0.12;
     r.kvx += kx / r.mass;
     r.kvz += kz / r.mass;
+    this.shoveRival(r, kx / r.mass, kz / r.mass);
+    this.wrecks.hit(r, dmg, fromX, fromZ, kx, kz, method, r.hp <= 0, !!attacker && attacker === this.player);
     if (attacker) {
       r.f.lastHitBy = attacker;
       r.f.lastHitAt = this.time;
@@ -395,9 +417,33 @@ export abstract class BrawlCombat extends BrawlVisuals {
     r.ballVol = 0;
     const x = r.position.x;
     const z = r.position.z;
-    const gy = r.vert.surfaceY;
+    // Motion pass: near the camera the body tumbles as a wreck first and bursts when it's done (wreckBurst).
+    if (this.wrecks.start(r)) {
+      _v.set(x, r.position.y + 1.2, z);
+      ctx.fx.burst(_v, { color: 0xff8a2a, count: 12, speed: 10, size: 0.12, gravity: 18, life: 0.45 });
+      ctx.fx.burst(_v, { color: 0xffffff, count: 10, speed: 5, size: 0.28, gravity: 12, life: 0.8 });
+      const k = this.hear(x, z);
+      if (k > 0.1) ctx.fx.shake(0.08 + 0.2 * k);
+      this.sfx('kill', x, z, 0.9);
+      return;
+    }
+    this.wreckBurst(r, x, r.position.y + 1.2, z, r.vert.surfaceY, 0, 0, false);
+  }
+
+  /** The wreck explosion at (x, y, z) over ground gy (debris carries (vx, vz)); `sunk`: a wreck that went down in
+   *  lava, just a fizzle. */
+  protected wreckBurst(r: Rival, x: number, y: number, z: number, gy: number, vx: number, vz: number, sunk: boolean): void {
+    const ctx = this.ctx;
+    if (sunk) {
+      _v.set(x, gy + 0.3, z);
+      ctx.fx.burst(_v, { color: 0xff6a10, count: 14, speed: 6, size: 0.12, gravity: 14, life: 0.5 });
+      ctx.fx.burst(_v, { color: 0x2a2a30, count: 6, speed: 2, size: 0.5, gravity: -3, life: 1.4 });
+      ctx.fx.fireball(_v, 0.9);
+      this.sfx('burst', x, z, 0.7, 0.6);
+      return;
+    }
     if (this.near(x, z, 90)) {
-      _v.set(x, gy + 1.2, z);
+      _v.set(x, y, z);
       ctx.fx.burst(_v, { color: 0xff8a2a, count: 26, speed: 12, size: 0.14, gravity: 18, life: 0.6 });
       ctx.fx.burst(_v, { color: 0x30343a, count: 16, speed: 5, size: 0.5, gravity: -2, life: 1.4 });
       ctx.fx.burst(_v, { color: 0xffffff, count: 18, speed: 8, size: 0.3, gravity: 14, life: 1 });
@@ -408,8 +454,8 @@ export abstract class BrawlCombat extends BrawlVisuals {
       ctx.fx.smolder(_v, { scale: 1.1, seconds: 2.5 });
       const k = this.hear(x, z);
       if (k > 0.1) ctx.fx.shake(0.15 + 0.5 * k);
-      ctx.impact.hit('wreck', _v.set(x, gy + 1.2, z), 1, { stop: false, falloff: k });
-      // Debris chunks in the rival's paint (frozen as it was at the kill) + dark metal: one batch per material.
+      ctx.impact.hit('wreck', _v.set(x, y, z), 1, { stop: false, falloff: k });
+      // Debris chunks in the rival's paint (frozen as it was at the burst) + dark metal: one batch per material.
       const paintMat = r.rig.paint.clone();
       const batches: Debris[] = [paintMat, getDebrisDarkMaterial()].map((mat, k) => {
         const mesh = new THREE.InstancedMesh(getDebrisGeometry(), mat, 4 - k);
@@ -423,7 +469,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
         const pos = new THREE.Vector3(x + (Math.random() - 0.5) * 1.5, gy + 1 + Math.random(), z + (Math.random() - 0.5) * 1.5);
         const a = Math.random() * Math.PI * 2;
         const s = 4 + Math.random() * 6;
-        batches[i % 2].chunks.push({ pos, rot: new THREE.Euler(), scale: 1, vx: Math.sin(a) * s, vy: 6 + Math.random() * 6, vz: Math.cos(a) * s, rx: (Math.random() - 0.5) * 14, rz: (Math.random() - 0.5) * 14, life: 2.4 + Math.random() });
+        batches[i % 2].chunks.push({ pos, rot: new THREE.Euler(), scale: 1, vx: Math.sin(a) * s + vx * 0.3, vy: 6 + Math.random() * 6, vz: Math.cos(a) * s + vz * 0.3, rx: (Math.random() - 0.5) * 14, rz: (Math.random() - 0.5) * 14, life: 2.4 + Math.random() });
       }
       for (const b of batches) this.writeDebris(b);
       this.debris.push(...batches);
@@ -431,7 +477,18 @@ export abstract class BrawlCombat extends BrawlVisuals {
     this.sfx('explosion', x, z, 0.9);
   }
 
+  /** What a rival wreck bounces on: the deck / terrain surface under (x, z) for a point at height y, plus the snow
+   *  ride off the decks (where rivals rest). */
+  private wreckGround(x: number, z: number, y: number): number {
+    const t = this.ctx.terrain;
+    if (!t || !t.active) return snowRide(this.ctx.snow.getDepth(x, z));
+    const h = t.decks.length ? t.heightAt(x, z, y) : t.ground(x, z);
+    const deck = t.decks.length ? t.heightDeck : -1;
+    return deck >= 0 ? h : h + snowRide(this.ctx.snow.getDepth(x, z));
+  }
+
   protected respawnRival(r: Rival): void {
+    this.wrecks.release(r);
     const p = this.bestSpawn();
     this.placeRival(r, p.x, p.z, Math.atan2(-p.x, -p.z));
     r.f.lastHitBy = null;

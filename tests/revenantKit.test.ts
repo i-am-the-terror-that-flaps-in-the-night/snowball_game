@@ -6,7 +6,7 @@ import { PLOWS } from '../src/config/plows';
 import { PHASE_MIN_COOLDOWN } from '../src/config/upgrades';
 import type { EnemyHandle, GameContext } from '../src/core/types';
 import type { PilotBinding } from '../src/entities/pilot';
-import { BIG_EVERY, BIG_MULT, BIG_WIND, GRASP_COST, PHASE_SECONDS, PHASE_SOULS, REAP_RATE, SOULS_MAX, type RevenantKit } from '../src/entities/combat/revenant';
+import { BIG_EVERY, BIG_MULT, BIG_WIND, GRASP_COST, PHASE_SECONDS, PHASE_SOULS, REAP_RATE, REAP_SPLASH_DMG, SOULS_MAX, type RevenantKit } from '../src/entities/combat/revenant';
 
 /* REVENANT: REAP (SPACE, hold), PHASE (E) + MANIFEST, HAUNT, SOUL GRASP (F) and the soul economy, through Combat's
  * vehicle routing. */
@@ -219,7 +219,8 @@ describe('REVENANT', () => {
     k.haunt(a);
     r.held.add('Space');
     r.run(0.1);
-    expect(a.dealt / b.dealt).toBeCloseTo(1 + r.binding.stats.hauntVuln, 3);
+    // (b is the farther of the two, so it takes REAP's splash share: REAP_SPLASH_DMG)
+    expect(a.dealt / b.dealt).toBeCloseTo((1 + r.binding.stats.hauntVuln) / REAP_SPLASH_DMG, 3);
     // A Haunted grunt wreck: 1 + 1 souls, and the phantom's burst lands on its neighbour.
     r.held.clear();
     const victim = bot(0, 4, 1);

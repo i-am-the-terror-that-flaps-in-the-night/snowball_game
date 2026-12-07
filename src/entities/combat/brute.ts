@@ -1,13 +1,24 @@
 import * as THREE from 'three';
 import type { EnemyHandle, PlayerStats, PlowAPI } from '../../core/types';
 import type { KillSource } from '../../core/events';
-import { Focus, Kit, type AbilityDesc, type VehicleKit, Reach, _fwd, _q, waveFloor, type CastOrigin } from './shared';
+import { Focus, Kit, type AbilityDesc, type VehicleKit, Reach, _fwd, _q, waveFloor, floorTop, type CastOrigin } from './shared';
 import { MOMENTUM_FIST } from '../../config/upgrades';
 import { ultBlast, type UltScript } from './ultimates';
+import { BruteFx } from '../../fx/bruteFx';
 
 /* Constant FX options for per-frame / per-hit paths (hoisted so they are not rebuilt per call; never mutated). */
-const SAW_TICK_BURST = { color: 0xffffff, count: 4, speed: 6, size: 0.14, gravity: 12, life: 0.35 };
-const SAW_TICK_BURST_2 = { color: 0xffb030, count: 3, speed: 8, size: 0.05, gravity: 10, life: 0.25 };
+const SAW_TICK_BURST = { color: 0xffffff, count: 3, speed: 6, size: 0.14, gravity: 12, life: 0.35 };
+/** Ground Pound / EARTHQUAKE particle layers under the mesh effects (bruteFx): snow thrown up, rock grit, dust. */
+const POUND_SNOW = { color: 0xffffff, count: 26, speed: 13, size: 0.24, gravity: 18, life: 0.65 };
+const POUND_GRIT = { color: 0x7a604a, count: 22, speed: 10, size: 0.16, gravity: 22, life: 0.6 };
+const POUND_DUST = { count: 14, color: 0x8a7a68, size: 1.3, grow: 2.6, life: 1.1, speed: 9, up: 0.8, rise: 0.4, drag: 2.4, spread: 1.2, opacity: 0.6, radial: true };
+const POUND_TAKEOFF = { count: 8, color: 0x9a8b7a, size: 0.8, grow: 2.2, life: 0.6, speed: 5, up: 0.2, rise: 0.3, drag: 3, spread: 0.6, opacity: 0.5, radial: true };
+const QUAKE_DUST = { count: 3, color: 0x8a7a68, size: 1.4, grow: 2.4, life: 1.2, speed: 3, up: 1.2, rise: 0.5, drag: 2, spread: 1, opacity: 0.55 };
+/** Saw centres on the mech (local m: side, height, ahead; vehicles/brute.ts SAW_POS) and the blade radius (SAW_R). */
+const SAW_LX = 1.45;
+const SAW_LY = 1.05;
+const SAW_LZ = 1.45;
+const SAW_BLADE_R = 0.95;
 const UPDATE_SPIKES_BURST = { color: 0xffb347, count: 2, speed: 3, size: 0.12, gravity: 6, life: 0.25 };
 const UPDATE_SPIKES_BURST_2 = { color: 0xffd27a, count: 4, speed: 5, size: 0.14, gravity: 8, life: 0.25 };
 
@@ -126,6 +137,26 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
   private chargeTick = 0;
   private sawHeat = 0;
   private twist = 0;
+  /** Mesh effects (cracks, rubble, dust walls, punch blasts, saw arcs), built on first use. */
+  private fx3: BruteFx | null = null;
+
+  private get vis(): BruteFx {
+    if (!this.fx3) {
+      const ctx = this.ctx;
+      this.fx3 = new BruteFx(ctx.scene, (x, z, fromY) => floorTop(ctx.terrain, ctx.snow, fromY, x, z), ctx.fx);
+    }
+    return this.fx3;
+  }
+
+  /** Build the effects now (hidden) so the load-time warm-up compiles them (render/warmup.ts). */
+  prewarm(): void {
+    void this.vis;
+  }
+
+  /** Visible off-scene stand-ins of the hidden effects (Game's warm set). */
+  warmMeshes(): THREE.Object3D[] {
+    return this.vis.warmMeshes();
+  }
 
   /** SPACE (held): punch, punch, FINISHER; the combo drops after FIST_DROP s without a punch. */
   primary(dt: number, held: boolean, pressed: boolean): void {
@@ -152,7 +183,8 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       this.chargeTick = 0;
       this.fistStep = 0;
       plow.getForward(_fwd);
-      if (!this.puppet) plow.push(_fwd.x * CHARGE_SPEED, _fwd.z * CHARGE_SPEED);
+      if (!this.puppet) plow.push(_fwd.x * CHARGE_SPEED, _fwd.z * CHARGE_SPEED, false);
+      plow.bodyKick?.(false); // the charge squats the hull
       this.b.audio.play('dash', { pitch: 0.55, volume: 0.8 });
       this.b.audio.play('whirl', { pitch: 1.6, volume: 0.6 });
       this.shake(0.25);
@@ -163,7 +195,7 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       // Hold the charge speed against the push decay (Plow: pushVel *= exp(-6.5 dt)).
       if (!this.puppet && this.chargeT > 0) {
         const k = CHARGE_SPEED * (1 - Math.exp(-6.5 * dt));
-        plow.push(_fwd.x * k, _fwd.z * k);
+        plow.push(_fwd.x * k, _fwd.z * k, false);
       }
       this.chargeTick -= dt;
       if (this.chargeTick <= 0) {
@@ -241,12 +273,19 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     }
     this.clearTargets();
     if (fin) this.shockwave(plow, cx, cz, reach, dmg / FIST_FINISH, fwx, fwz);
-    // Fist FX: a whiff is just a dusty air-punch; a landed jab already threw sparks + grit at the contact point (see
-    // fistImpact). The finisher slams a shock ring into the ground. No white puffs: nothing that reads as snowballs.
-    _q.set(cx, (plow.surfaceY || 0) + 1, cz);
+    // Fist FX: an air-punch blast down the fist line (at the bot's face when it lands, with chunks knocked off it; at
+    // the fist's reach on a whiff); a landed jab also throws sparks + grit (fistImpact). The finisher craters the
+    // ground (bruteFx: cracks to the fist's hit radius R, a fissure tearing down the shockwave lane, slabs popping up
+    // along it). No white puffs: nothing that reads as snowballs.
+    const floor = plow.surfaceY || 0;
+    const heading = Math.atan2(fwx, fwz);
+    if (landed && best) _q.set(best.position.x - fwx * best.radius * 0.8, best.position.y + best.radius * 0.7, best.position.z - fwz * best.radius * 0.8);
+    else _q.set(plow.position.x + fwx * (plow.radius + reach * 0.75), floor + 1.3, plow.position.z + fwz * (plow.radius + reach * 0.75));
+    this.vis.jab(_q, heading, fin, landed, floor);
+    if (fin) this.vis.finisher(cx, cz, floor, R, fwx, fwz, SHOCK_LEN, SHOCK_W);
+    _q.set(cx, floor + 1, cz);
     if (fin) {
-      _q.y = (plow.surfaceY || 0) + 0.1;
-      ctx.fx.ring(_q, R, 0xff9a2a);
+      _q.y = floor + 0.1;
       ctx.fx.smoke(_q, { count: 8, color: 0x8a7f72, size: 1.1, grow: 2.4, life: 0.8, speed: 6, up: 0.6, rise: 0.4, drag: 2.2, spread: 0.8, opacity: 0.6, radial: true });
       this.shake(landed ? 0.55 : 0.35);
       if (!landed) this.impactHit('pound', _q, 0.3, NO_STOP);
@@ -301,10 +340,10 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       this.onPlayerHit(dealt, killed, e);
     }
     this.clearTargets();
-    // A line of ground-cracking dust + rock grit rolling out along the lane.
+    // Rock grit + dust kicked up along the lane (the fissure and the slabs are bruteFx's, see punch).
     for (let k = 1; k <= 4; k++) {
       _q.set(cx + fx * k * 2, (plow.surfaceY || 0) + 0.3, cz + fz * k * 2);
-      ctx.fx.burst(_q, { color: 0x5a4f46, count: 6, speed: 6, size: 0.14, gravity: 18, life: 0.4 });
+      ctx.fx.burst(_q, { color: 0x4a4038, count: 4, speed: 6, size: 0.14, gravity: 18, life: 0.45 });
       ctx.fx.smoke(_q, { count: 2, color: 0x8a7f72, size: 0.8, grow: 2, life: 0.6, speed: 2, up: 1.5, rise: 0.4, drag: 2, spread: 0.6, opacity: 0.5 });
     }
   }
@@ -345,11 +384,10 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       }
     }
     this.clearTargets();
-    // Sparks + snow thrown off both saws while charging.
+    // Snow thrown off both saws while charging (the continuous spark fountain is bruteFx's, see sawFx).
     for (const sx of [-1, 1]) {
       _q.set(plow.position.x + _fwd.x * 1.5 + _fwd.z * sx * 1.45, (plow.surfaceY || 0) + 1, plow.position.z + _fwd.z * 1.5 - _fwd.x * sx * 1.45);
       ctx.fx.burst(_q, SAW_TICK_BURST);
-      ctx.fx.burst(_q, SAW_TICK_BURST_2);
     }
     this.b.audio.play('whirlTick', { volume: any ? 0.5 : 0.3, pitch: 1.8 });
   }
@@ -359,12 +397,40 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     const rig = (plow as unknown as { bruteRig?: { pose(dt: number, l: number, r: number, saw: number, twist: number): void } | null } | undefined)?.bruteRig;
     const target = this.chargeT > 0 ? 1 : 0;
     this.sawHeat += (target - this.sawHeat) * Math.min(1, dt * (target ? 10 : 2.5));
+    if (plow && (this.sawHeat > 0.03 || this.fx3)) this.sawFx(dt, plow);
     if (!rig) return;
     const l = armCurve(this.armT[0]);
     const r = armCurve(this.armT[1]);
     const tw = (r - l) * 0.35;
     this.twist += (tw - this.twist) * Math.min(1, dt * 18);
     rig.pose(dt, l, r, this.sawHeat, this.twist);
+  }
+
+  /** Saw Charge visuals: white-hot cutting arcs spinning round both saws, and while charging a spark fountain off each
+   *  blade and scored grooves left in the ground behind it (bruteFx SawGlow). */
+  private sawFx(dt: number, plow: PlowAPI): void {
+    const v = this.vis;
+    const h = plow.heading;
+    const sh = Math.sin(h);
+    const ch = Math.cos(h);
+    const floor = plow.surfaceY || 0;
+    const y = plow.position.y + ((plow as unknown as { hop?: number }).hop || 0) + SAW_LY;
+    // Cutting while the blades are down (a bump off the snow is fine; a real launch is not).
+    const cutting = this.chargeT > 0 && plow.position.y - floor < 0.6;
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1;
+      // Local (side x, ahead z) to world: x' = x cos h + z sin h, z' = -x sin h + z cos h.
+      const lx = side * SAW_LX;
+      const x = plow.position.x + lx * ch + SAW_LZ * sh;
+      const z = plow.position.z - lx * sh + SAW_LZ * ch;
+      v.saws.pose(dt, i, x, y, z, h, SAW_BLADE_R, this.sawHeat, side);
+      // The outer front of the blade bites the ground.
+      const ox = side * (SAW_LX + SAW_BLADE_R * 0.45);
+      const oz = SAW_LZ + SAW_BLADE_R * 0.5;
+      const gx = plow.position.x + ox * ch + oz * sh;
+      const gz = plow.position.z - ox * sh + oz * ch;
+      v.saws.cut(dt, i, gx, gz, floor, floor, sh, ch, side, cutting, v.seams, this.ctx.fx);
+    }
   }
 
   /** Ground Pound recharge 0..1 and the hop timer (-1 = grounded). */
@@ -374,8 +440,11 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
   private airPound = false;
   private ultStep = 0;
 
-  /** Passive Buzzsaws are gone (the saws only cut during SAW CHARGE, E); kept for Combat's update order. */
-  updateSaws(_dt: number): void {}
+  /** Passive Buzzsaws are gone (the saws only cut during SAW CHARGE, E); kept for Combat's update order, it now steps
+   *  the mesh effects (once they exist). */
+  updateSaws(dt: number): void {
+    if (this.fx3) this.fx3.update(dt);
+  }
 
   /** Spiked Hull (BRUTUS passive): every SPIKE_TICK s, bots within spikeRadius of the mech take spikeDps x SPIKE_TICK
    *  (x damage mult) and get shoved outward; sparks on the hull ring show the reach. */
@@ -442,6 +511,8 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       const u = Math.min(1, this.poundT / POUND_HOP_SECONDS);
       const rise = 0.6;
       hopper!.hop = POUND_HOP_HEIGHT * (u < rise ? 1 - (1 - u / rise) ** 2 : 1 - ((u - rise) / (1 - rise)) ** 2.6);
+      // Landing reticle: the slam's real radius under the plow, a ring closing in on it as BRUTUS comes down.
+      if (u < 1) this.vis.poundLeap(plow.position.x, plow.position.z, plow.surfaceY || 0, st.poundRadius * POUND_LEAP_RADIUS, u);
       if (u >= 1) {
         hopper!.hop = 0;
         this.poundT = -1;
@@ -458,6 +529,7 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     }
     this.poundCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     if (plow.airborne) {
       // Already flying (ramp / crest): no hop, dive straight down; the landing is a bigger crater (AirKit).
       this.airPound = true;
@@ -467,7 +539,8 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     }
     this.poundT = 0;
     _q.set(plow.position.x, (plow.surfaceY || 0) + 0.1, plow.position.z);
-    ctx.fx.burst(_q, { color: 0xffffff, count: 14, speed: 4, size: 0.2, gravity: 10, life: 0.4 });
+    ctx.fx.burst(_q, { color: 0xffffff, count: 10, speed: 4, size: 0.2, gravity: 10, life: 0.4 });
+    ctx.fx.smoke(_q, POUND_TAKEOFF);
     this.b.audio.play('dash', { volume: 0.5, pitch: 0.6 });
   }
 
@@ -486,22 +559,16 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     const R = st.poundRadius * POUND_LEAP_RADIUS * rMult;
     const px = plow.position.x;
     const pz = plow.position.z;
-    // Snow shockwave: stacked rings, a central blast and snow sprays thrown out along the rim.
-    // fx.ring sits itself on the snow; bursts start at the surface under the plow (0 on flat arenas).
+    // The ground shatters out to the hit radius R (bruteFx): a molten crack web with a fissure ring right at R, a
+    // dust wall racing out to it (hot rim line at its foot), slabs of rock and ice heaving up and tumbling, an impact
+    // dome and a scorched crater. Particles add snow thrown up, rock grit and a rolling dust cloud.
     const top = plow.surfaceY || 0;
+    this.vis.pound(px, pz, top, R, rMult > 1);
     _q.set(px, top + 0.1, pz);
-    ctx.fx.ring(_q, R * 0.45, 0xffffff);
-    ctx.fx.ring(_q, R, 0xdff2ff);
-    ctx.fx.ring(_q, R * 1.12, 0xffc21a);
-    ctx.fx.burst(_q, { color: 0xffffff, count: 46, speed: 15, size: 0.26, gravity: 18, life: 0.7 });
-    ctx.fx.burst(_q, { color: 0xbfe6ff, count: 24, speed: 9, size: 0.14, gravity: 12, life: 0.55 });
-    ctx.fx.burst(_q, { color: 0x6b7280, count: 12, speed: 6, size: 0.18, gravity: 22, life: 0.5 });
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2 + Math.random() * 0.3;
-      const rr = R * (0.55 + Math.random() * 0.4);
-      _q.set(px + Math.sin(a) * rr, top + 0.3, pz + Math.cos(a) * rr);
-      ctx.fx.burst(_q, { color: 0xffffff, count: 6, speed: 6, size: 0.24, gravity: 16, life: 0.55 });
-    }
+    ctx.fx.scorch(_q, Math.min(4.5, R * 0.3), 0.9);
+    ctx.fx.burst(_q, POUND_SNOW);
+    ctx.fx.burst(_q, POUND_GRIT);
+    ctx.fx.smoke(_q, POUND_DUST);
     this.shake(rMult > 1 ? 1.2 : 0.9);
     this.impactHit('pound', _q.set(px, top + 0.5, pz), rMult);
     this.b.audio.play('thud');
@@ -548,18 +615,19 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     const R = QUAKE_RINGS[i];
     const inner = i > 0 ? QUAKE_RINGS[i - 1] - 1 : 0;
     const top = from.y;
-    _q.set(x, top + 0.12, z);
-    ctx.fx.ring(_q, R, 0xffc21a);
-    ctx.fx.ring(_q, R * 0.92, 0xffffff);
-    const n = Math.round(R * 2);
+    this.b.snow?.melt(x, z, R, 0.15);
+    // Rolling fissure wave (bruteFx): the band it sweeps cracks open molten with a fissure ring at R, a dust wall rolls
+    // out to R and slabs heave up behind it. Particles: snow and rock thrown off the rim, dust left hanging.
+    this.vis.quakeRing(x, z, top, inner, R, i);
+    const n = Math.round(R * 0.9);
     for (let k = 0; k < n; k++) {
-      const a = (k / n) * Math.PI * 2 + Math.random() * 0.2;
+      const a = (k / n) * Math.PI * 2 + Math.random() * 0.3;
       const qx = x + Math.sin(a) * R;
       const qz = z + Math.cos(a) * R;
       _q.set(qx, waveFloor(ctx.terrain, top, qx, qz) + 0.3, qz);
-      ctx.fx.burst(_q, { color: Math.random() < 0.5 ? 0xffffff : 0x6b5a48, count: 4, speed: 7, size: 0.3, gravity: 18, life: 0.6 });
+      ctx.fx.burst(_q, { color: Math.random() < 0.4 ? 0xffffff : 0x4a4038, count: 4, speed: 7, size: 0.26, gravity: 20, life: 0.6 });
+      if (k % 3 === 0) ctx.fx.smoke(_q, QUAKE_DUST);
     }
-    this.b.snow?.melt(x, z, R, 0.15);
     this.shake(1 - i * 0.15);
     this.impactHit('pound', _q.set(x, top + 0.5, z), 1 - i * 0.2);
     this.b.audio.play('thud', { pitch: 0.75 - i * 0.1 });
@@ -569,7 +637,9 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
   ultStart(x: number, z: number, plow: PlowAPI): number {
     this.ultStep = 0;
     _q.set(x, (plow.surfaceY || 0) + 0.12, z);
-    this.ctx.fx.burst(_q, { color: 0x6b5a48, count: 30, speed: 6, size: 0.4, gravity: 14, life: 0.8 });
+    this.ctx.fx.burst(_q, { color: 0x4a4038, count: 30, speed: 6, size: 0.4, gravity: 14, life: 0.8 });
+    this.ctx.fx.scorch(_q, 5, 1);
+    this.vis.quakeStart(x, z, plow.surfaceY || 0);
     this.b.audio.play('roar', { pitch: 0.6, volume: 0.8 });
     return QUAKE_RINGS.length * QUAKE_GAP + 1;
   }
@@ -581,6 +651,7 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
 
   /** Re-arm the pound and drop out of any leap. */
   clear(): void {
+    this.fx3?.clear();
     this.poundCharge = 1;
     if (this.poundT >= 0 && this.b.plow) this.b.plow.hop = 0;
     this.poundT = -1;

@@ -29,6 +29,7 @@ import { buildArsenalVehicle, type ArsenalVehicleParts } from '../vehicles/arsen
 import { buildRevenantVehicle, type RevenantVehicleParts } from '../vehicles/revenant';
 import { buildClassicVehicle, type ClassicVehicleParts } from '../vehicles/classic';
 import { makeVert } from '../../world/terrainMotion';
+import { Suspension } from './suspension';
 import {
   BLADE_Z, TIP_Z, WHEEL_R, MAX_GHOSTS, MAX_STREAKS, REMOTE_SHAKE, DASH_SECONDS, DASH_IFRAMES,
 } from './constants';
@@ -283,6 +284,20 @@ export abstract class PlowBase {
   protected whirlRingMat: THREE.MeshBasicMaterial;
   protected ringPulse = 0;
 
+  /** Body suspension (plow/suspension.ts, docs/motion-pass.md part 1): spring state, the per-wheel tuck (m, shared
+   *  wheels; PHANTOM's ring wheels), the wheels' counter-camber (rad), last frame's feet height / vertical speed (the
+   *  chassis' vertical acceleration), the kick before decay (rising edges kick the springs), and whether the
+   *  baseline is fresh (after a reset). */
+  protected sus = new Suspension();
+  protected wheelLift = new Float32Array(4);
+  protected wheelCamber = 0;
+  protected susY = 0;
+  protected susVy = 0;
+  protected susKick = 0;
+  protected susAir = false;
+  protected susPrimed = false;
+  /** BRUTUS track units (vehicles/brute.ts): kept planted on the ground while the hull moves on them. */
+  protected tracks: THREE.Group | null = null;
   protected roll = 0;
   protected pitch = 0;
   protected kick = 0;
@@ -377,6 +392,7 @@ export abstract class PlowBase {
     this.cleats = brute.parts.cleats;
     this.cleatSpan = brute.parts.cleatSpan;
     this.cleatMesh = brute.parts.cleatMesh;
+    this.tracks = brute.parts.tracks;
     this.bruteRig = brute.parts;
     this.setCleats(0);
 

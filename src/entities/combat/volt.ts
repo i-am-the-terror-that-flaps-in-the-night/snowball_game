@@ -3,7 +3,8 @@ import type { EnemyHandle, PlowAPI } from '../../core/types';
 import { Focus, Kit, type AbilityDesc, type VehicleKit, Reach, _p, _q, castOrigin, waveFloor, type CastOrigin } from './shared';
 import { ultBlast, type UltScript } from './ultimates';
 import { StormCloud } from '../../fx/stormCloud';
-import { currentPreset } from '../../core/settings';
+import { currentPreset, settings } from '../../core/settings';
+import { VoltFx } from '../../fx/voltFx';
 
 /* Constant FX options for per-frame / per-hit paths (hoisted so they are not rebuilt per call; never mutated). */
 const PRIMARY_SPARKS = { color: 0x9fe8ff, count: 4, speed: 5, size: 0.06, length: 0.04, gravity: 10, life: 0.25 };
@@ -12,6 +13,26 @@ const PRIMARY_SPARKS_2 = { color: 0xdff6ff, count: 14, speed: 7, size: 0.07, len
 const STATIC_PULSE_BURST = { color: 0xbff0ff, count: 6, speed: 6, size: 0.1, gravity: 8, life: 0.3 };
 const CHAIN_LIGHTNING_BURST = { color: 0x9fe8ff, count: 8, speed: 6, size: 0.08, gravity: 10, life: 0.3 };
 const UPDATE_STORM_BURST = { color: 0xbff0ff, count: 18, speed: 9, size: 0.1, gravity: 10, life: 0.4 };
+/** Painted outline under VOLT-9's main bolts (Lightning `sheath`): electric blue, so they read on sunlit snow. */
+const SHEATH = 0x2a4fe6;
+/** ARC LANCE bite: a spark spray kicked back off the bot toward the rover (and up), blue-white. */
+const ARC_SPRAY = { color: 0xcff4ff, count: 9, speed: 10, size: 0.07, length: 0.09, gravity: 9, life: 0.32, spread: 0.6 };
+/** ARC LANCE: a scorch under the locked bot at most once per this many seconds (the decal pool is small and shared). */
+const ARC_SCORCH_GAP = 0.9;
+/** THUNDERCLAP visuals: branching ground arcs (main + fork, LOW quality: fewer), their bolt options, the sparks. */
+const CLAP_ARCS = 9;
+const CLAP_ARC = { life: 0.34, width: 0.34, jag: 1.1, color: 0x8fd8ff, sheath: SHEATH };
+const CLAP_FORK = { life: 0.28, width: 0.2, jag: 0.7, color: 0x6fb8ff, sheath: SHEATH };
+const CLAP_SKY = { life: 0.35, width: 0.7, jag: 2.2, color: 0x9fe8ff };
+const CLAP_SPARKS = { color: 0x9fe8ff, count: 28, speed: 16, size: 0.08, length: 0.06, gravity: 8, life: 0.5 };
+/** STATIC FIELD: the bolt from the coil tower to each bot it shocks. */
+const STATIC_BOLT = { life: 0.24, width: 0.24, jag: 1.2, color: 0xa8e8ff, sheath: SHEATH };
+/** STATIC FIELD visuals: arcs leaping between bots inside the field on a pulse (cap; only the first FIELD_LEAP_SCAN
+ *  bots in it are paired, which bounds the work in a big crowd), and crackle along the fence. */
+const FIELD_LEAPS = 6;
+const FIELD_LEAP_SCAN = 16;
+const FIELD_LEAP = { life: 0.22, width: 0.24, jag: 0.7, color: 0xbff0ff, sheath: SHEATH };
+const FIELD_CRACKLE = { life: 0.12, width: 0.16, jag: 0.45, color: 0x8fd8ff, sheath: SHEATH };
 
 /** Knockback scratch for per-tick damage (Enemies.damage reads it immediately and never keeps it). */
 const _kb = new THREE.Vector3();
@@ -152,6 +173,13 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
   private groundedPopAt = -999;
   /** Is the lance firing this frame (HUD / tests). */
   arcOn = false;
+  /** ctx.time of the lance's last scorch decal. */
+  private arcScorchAt = -999;
+  /** Dedicated meshes (plasma dome, field fence, impact glows): built on first use (prewarm builds them at load). */
+  private vfx: VoltFx | null = null;
+  private get vis(): VoltFx {
+    return (this.vfx ??= new VoltFx(this.ctx.scene));
+  }
 
   /** SPACE (hold): every ARC_TICK s an arc from the coil tower locks onto the nearest bot ahead (within ARC_CONE of
    *  the nose, ARC_RANGE + Mega Hopper reach) and chains on to ARC_HOPS (+ Chain Lightning arcs) more nearby. */
@@ -209,9 +237,9 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
       if (foe) {
         _q.set(foe.position.x, foe.position.y + foe.radius * 0.9, foe.position.z);
         const jag = arcJag(Math.hypot(foe.position.x - px, foe.position.z - pz));
-        this.lightning.bolt(_p, _q, { life: tick * 1.1, width: 0.42, jag, color: 0xbff0ff });
-        this.lightning.bolt(_p, _q, { life: tick * 0.7, width: 0.18, jag: jag * 1.6, color: 0x3fa8ff });
-        ctx.fx.burst(_q, PRIMARY_BURST);
+        this.lightning.bolt(_p, _q, { life: tick * 1.1, width: 0.6, jag, color: 0x9fe8ff, sheath: SHEATH });
+        this.lightning.bolt(_p, _q, { life: tick * 0.7, width: 0.26, jag: jag * 1.6, color: 0x3f8cff });
+        this.arcBite(foe, px, pz, 1);
         if (this.arcN % 2 === 0) this.b.audio.play('zap', { volume: 0.3, pitch: 1.25 + Math.random() * 0.25 });
         this.groundedOn = false;
         return;
@@ -246,14 +274,18 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
       const cd = Math.hypot(hit.position.x - px, hit.position.z - pz);
       if (hop === 0) {
         const jag = arcJag(cd);
-        this.lightning.bolt(_p, _q, { life: tick * 1.1, width: solo ? (grounded ? 0.95 : 0.75) : 0.42, jag, color: solo ? 0xffffff : 0xbff0ff });
-        this.lightning.bolt(_p, _q, { life: tick * 0.7, width: solo ? 0.3 : 0.18, jag: jag * 1.6, color: 0x3fa8ff });
+        // A cyan glow channel (white-hot core inside), a wilder blue sheath round it; the grounded arc is fatter.
+        // (Saturated even when grounded: a white glow ribbon this wide blooms into a blob that hides the bot.)
+        this.lightning.bolt(_p, _q, { life: tick * 1.1, width: solo ? (grounded ? 0.9 : 0.78) : 0.6, jag, color: solo ? 0x7fd0ff : 0x9fe8ff, sheath: SHEATH });
+        this.lightning.bolt(_p, _q, { life: tick * 0.7, width: solo ? 0.34 : 0.26, jag: jag * 1.6, color: 0x3f8cff });
+        this.arcBite(hit, px, pz, solo ? (grounded ? 1.6 : 1.35) : 1);
         if (solo) this.groundCue(hit, tick, grounded);
       } else {
         _r.set(src.position.x, src.position.y + src.radius * 0.9, src.position.z);
-        this.lightning.bolt(_r, _q, { life: tick * 1.1, width: 0.26, jag: 0.8, color: 0x9fe8ff });
+        this.lightning.bolt(_r, _q, { life: tick * 1.1, width: 0.32, jag: 0.8, color: 0x9fe8ff, sheath: SHEATH });
+        if (hop <= 2) this.vis.impact(_q, this.snowTop(hit.position.x, hit.position.y, hit.position.z, 0), 0.6);
       }
-      ctx.fx.burst(_q, PRIMARY_BURST);
+      if (hop > 0) ctx.fx.burst(_q, PRIMARY_BURST);
       const hp0 = hit.hp;
       // PARALYSIS roll (not on a bot still immune from its last one).
       let para = 0;
@@ -300,6 +332,45 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     if (!solo) this.groundedOn = false;
     // A grounded arc buzzes lower and heavier than a chain.
     if (this.arcN % 2 === 0) this.b.audio.play('zap', solo ? { volume: 0.42, pitch: 0.8 + Math.random() * 0.15 } : { volume: 0.3, pitch: 1.25 + Math.random() * 0.25 });
+  }
+
+  /** Height for a flat ground visual centred on (x, z) on the floor at `floor`: the top of the snow (or deck) there,
+   *  the highest of the centre and 8 points at 0.6 r (a flat band would sink into the deeper snow round a plowed
+   *  track). Visual only. */
+  private snowTop(x: number, floor: number, z: number, r: number): number {
+    let y = this.topAt(x, floor, z);
+    if (r > 0)
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        y = Math.max(y, this.topAt(x + Math.sin(a) * r * 0.6, floor, z + Math.cos(a) * r * 0.6));
+      }
+    return y;
+  }
+
+  /** floorTop (shared.ts) for visuals: a snow depth that is not a finite number (a stub) counts as none. */
+  private topAt(x: number, floor: number, z: number): number {
+    const t = this.ctx.terrain;
+    const f = waveFloor(t, floor, x, z);
+    if (t && t.active && t.heightDeck >= 0) return f;
+    const d = this.b.snow ? this.b.snow.getDepth(x, z) : 0;
+    return f + (Number.isFinite(d) ? d : 0);
+  }
+
+  /** ARC LANCE bite on hop 0 (`_q` = the hit point; kept): the impact glow, a spark spray kicked back toward the rover
+   *  at (px, pz), and now and then a scorch under the bot. `big`: a grounded arc bites bigger. */
+  private arcBite(e: EnemyHandle, px: number, pz: number, big: number): void {
+    const ctx = this.ctx;
+    this.vis.impact(_q, this.snowTop(e.position.x, e.position.y, e.position.z, 0), big);
+    const dx = px - e.position.x;
+    const dz = pz - e.position.z;
+    const d = Math.hypot(dx, dz) || 1;
+    _r.set(dx / d, 0.7, dz / d).normalize();
+    ctx.fx.sparks(_q, _r, ARC_SPRAY);
+    if (ctx.time - this.arcScorchAt >= ARC_SCORCH_GAP) {
+      this.arcScorchAt = ctx.time;
+      _r.set(e.position.x, e.position.y, e.position.z);
+      ctx.fx.scorch(_r, e.radius * 1.1 * big, 0.55);
+    }
   }
 
   /** Duel guest only (pvp, not authoritative): the opponent's hull when it is within `range` and ARC_CONE of the nose,
@@ -397,20 +468,36 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
       this.staticT -= dt;
       this.staticPulseT -= dt;
       if (!plow || plow.dead) this.staticT = 0;
-      else if (this.staticPulseT <= 0) {
-        this.staticPulseT += STATIC_PULSE;
-        this.staticPulse(plow.position.x, plow.position.z, plow.surfaceY || 0, this.staticFirst);
-        this.staticFirst = false;
-      } else if (Math.random() < dt * 20) {
-        // Crackle along the field's edge between pulses.
+      else {
+        // The fence rides with the rover at the field's real radius (what the pulses hit).
         const R = staticRadius(this.b.stats.fieldRadius);
-        const a = Math.random() * Math.PI * 2;
         const floor = plow.surfaceY || 0;
-        _p.set(plow.position.x, floor + TOWER_Y, plow.position.z);
-        const bx = plow.position.x + Math.sin(a) * R;
-        const bz = plow.position.z + Math.cos(a) * R;
-        _q.set(bx, waveFloor(this.ctx.terrain, floor, bx, bz) + 0.15, bz);
-        this.lightning.bolt(_p, _q, { life: 0.12, width: 0.14, jag: 1.0, color: 0x6fc8ff });
+        this.vis.field(plow.position.x, this.snowTop(plow.position.x, floor, plow.position.z, R), plow.position.z, R);
+        if (this.staticPulseT <= 0) {
+          this.staticPulseT += STATIC_PULSE;
+          this.vis.fieldPulse(this.staticFirst);
+          this.staticPulse(plow.position.x, plow.position.z, floor, this.staticFirst);
+          this.staticFirst = false;
+        } else if (Math.random() < dt * 20) {
+          // Between pulses: arcs crawl along the fence (a short hop round the rim), now and then one off the tower.
+          const a = Math.random() * Math.PI * 2;
+          const px = plow.position.x;
+          const pz = plow.position.z;
+          let bx = px + Math.sin(a) * R;
+          let bz = pz + Math.cos(a) * R;
+          if (Math.random() < 0.25) {
+            _p.set(px, floor + TOWER_Y, pz);
+            _q.set(bx, waveFloor(this.ctx.terrain, floor, bx, bz) + 0.15, bz);
+            this.lightning.bolt(_p, _q, { life: 0.12, width: 0.14, jag: 1.0, color: 0x6fc8ff });
+          } else {
+            _p.set(bx, waveFloor(this.ctx.terrain, floor, bx, bz) + 0.2 + Math.random() * 0.9, bz);
+            const b = a + (Math.random() < 0.5 ? -1 : 1) * (0.35 + Math.random() * 0.4);
+            bx = px + Math.sin(b) * R;
+            bz = pz + Math.cos(b) * R;
+            _q.set(bx, waveFloor(this.ctx.terrain, floor, bx, bz) + 0.15 + Math.random() * 0.6, bz);
+            this.lightning.bolt(_p, _q, FIELD_CRACKLE);
+          }
+        }
       }
     }
     if (plow) plow.voltField = this.staticT > 0 ? 1 : 0; // emitter rods out (vehicles/volt.ts)
@@ -435,12 +522,13 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     _q.set(px, floor + 0.12, pz);
     ctx.fx.ring(_q, R, 0x7fdcff);
     if (first) {
-      ctx.fx.ring(_q, R * 0.55, 0xffffff);
+      ctx.fx.ring(_q, R * 0.55, 0x4f8cff);
       ctx.fx.sparks(_q, null, { color: 0x9fe8ff, count: 26, speed: 13, size: 0.07, length: 0.05, gravity: 8, life: 0.4 });
     }
     const from = this.boltFrom.set(px, floor + TOWER_Y, pz);
-    for (let i = 0; i < (first ? 8 : 4); i++) {
-      const a = (i / (first ? 8 : 4)) * Math.PI * 2 + Math.random() * 0.8;
+    // (fewer tower-to-rim bolts than before the fence: the fence shows the rim now)
+    for (let i = 0; i < (first ? 6 : 3); i++) {
+      const a = (i / (first ? 6 : 3)) * Math.PI * 2 + Math.random() * 0.8;
       const bx = px + Math.sin(a) * R;
       const bz = pz + Math.cos(a) * R;
       _q.set(bx, waveFloor(ctx.terrain, floor, bx, bz) + 0.15, bz);
@@ -449,11 +537,13 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     if (!first) this.b.audio.play('zap', { pitch: 1.1 + Math.random() * 0.2, volume: 0.4 });
     const dmg = STATIC_DAMAGE * (first ? STATIC_FIRST : 1) * st.damageMult * coilBoost(st.clapDamage) ** STATIC_COIL_EXP * this.focus(Focus.Ability);
     const hits = this.collect(px, pz, R, Reach.Body);
+    this.fieldLeaps(hits);
     for (let i = 0; i < hits.length; i++) {
       const e = hits[i];
       if (!e.alive) continue;
       const at = this.hitAt.set(e.position.x, e.position.y + e.radius, e.position.z);
-      this.lightning.bolt(from, at, { life: 0.24, width: 0.28, jag: 1.2, color: 0xbff0ff });
+      this.lightning.bolt(from, at, STATIC_BOLT);
+      this.vis.impact(at, this.snowTop(e.position.x, e.position.y, e.position.z, 0), 0.7);
       ctx.fx.burst(at, STATIC_PULSE_BURST);
       const hp0 = e.hp;
       const killed = this.b.enemies.damage(e, dmg * this.hitMult(e), { source: 'other', freezeSeconds: STATIC_STUN, fromX: px, fromZ: pz });
@@ -462,6 +552,47 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
       if (dealt > 0) ctx.fx.floatText(at, `💫${Math.round(dealt)}`, '#bff0ff', 0.8);
     }
     this.clearTargets();
+  }
+
+  /** STATIC FIELD pulse: arcs leap from each bot in the field to its nearest neighbour in it (each pair once, at
+   *  most FIELD_LEAPS), so a packed field reads as one crackling net. Visual only. */
+  private fieldLeaps(hits: EnemyHandle[]): void {
+    let n = 0;
+    const m = Math.min(hits.length, FIELD_LEAP_SCAN);
+    for (let i = 0; i < m && n < FIELD_LEAPS; i++) {
+      const a = hits[i];
+      if (!a.alive) continue;
+      let best = -1;
+      let bd = Infinity;
+      for (let j = 0; j < m; j++) {
+        const b = hits[j];
+        if (j === i || !b.alive) continue;
+        const d = (b.position.x - a.position.x) ** 2 + (b.position.z - a.position.z) ** 2;
+        if (d < bd) {
+          bd = d;
+          best = j;
+        }
+      }
+      // Not across the whole field (ARC_CHAIN_R at most), and each pair once (skip it when the partner, earlier in
+      // the list, already leapt here as its own nearest).
+      if (best < 0 || bd > ARC_CHAIN_R * ARC_CHAIN_R || (best < i && this.nearestIs(hits, best, i))) continue;
+      const b = hits[best];
+      _p.set(a.position.x, a.position.y + a.radius * 0.9, a.position.z);
+      _q.set(b.position.x, b.position.y + b.radius * 0.9, b.position.z);
+      this.lightning.bolt(_p, _q, FIELD_LEAP);
+      n++;
+    }
+  }
+
+  /** Is hits[j] the nearest live bot to hits[i] (fieldLeaps' pair de-duplication)? */
+  private nearestIs(hits: EnemyHandle[], i: number, j: number): boolean {
+    const a = hits[i];
+    const dj = (hits[j].position.x - a.position.x) ** 2 + (hits[j].position.z - a.position.z) ** 2;
+    for (let k = 0; k < Math.min(hits.length, FIELD_LEAP_SCAN); k++) {
+      if (k === i || k === j || !hits[k].alive) continue;
+      if ((hits[k].position.x - a.position.x) ** 2 + (hits[k].position.z - a.position.z) ** 2 < dj) return false;
+    }
+    return true;
   }
 
   /** Thunderclap recharge 0..1, stored Overload heat and when it was stored (heatNow bleeds it off since). */
@@ -573,6 +704,8 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
 
   /** Thunderclap (F on VOLT-9): lightning blast around the plow — damage, shock-slow and knockback. */
   updateClap(dt: number): void {
+    // VOLT-9's dedicated meshes (dome, fence, impact glows) age here: Combat runs updateClap every frame.
+    this.vfx?.update(dt);
     const ctx = this.ctx;
     const st = this.b.stats;
     const plow = this.b.plow;
@@ -586,29 +719,22 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     }
     this.clapCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.clapBacklash(plow);
     const R = st.clapRadius;
     const px = plow.position.x;
     const pz = plow.position.z;
-    // Sky strike onto the plow + ground rings, on the floor under the plow (0 on flat arenas).
+    // Sky strike onto the plow, then the plasma dome bursts out to the clap radius over a ground shockwave whose
+    // band ends on R, with branching arcs racing out along the floor (the floor under the plow; 0 on flat arenas).
     const top = castOrigin(plow, this.stormFrom).y;
     _p.set(px, top + 26, pz);
     _q.set(px, top + 1.2, pz);
-    this.lightning.bolt(_p, _q, { life: 0.35, width: 0.7, jag: 2.2, color: 0x9fe8ff });
+    this.lightning.bolt(_p, _q, CLAP_SKY);
     _q.set(px, top + 0.1, pz);
-    ctx.fx.ring(_q, R, 0x7fdcff);
-    ctx.fx.ring(_q, R * 0.6, 0xffffff);
-    ctx.fx.ring(_q, R * 1.15, 0x2fb8ff);
-    ctx.fx.sparks(_q, null, { color: 0x9fe8ff, count: 40, speed: 16, size: 0.08, length: 0.05, gravity: 8, life: 0.5 });
-    ctx.fx.burst(_q, { color: 0xffffff, count: 24, speed: 8, size: 0.3, gravity: 10, life: 0.6 });
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + Math.random() * 0.4;
-      const bx = px + Math.sin(a) * R;
-      const bz = pz + Math.cos(a) * R;
-      _p.set(px, top + 1.8, pz);
-      _q.set(bx, waveFloor(ctx.terrain, top, bx, bz) + 0.2, bz);
-      this.lightning.bolt(_p, _q, { life: 0.25, width: 0.22, jag: 1.1 });
-    }
+    this.vis.clap(px, this.snowTop(px, top, pz, R), pz, R, settings.reduceFlash);
+    ctx.fx.sparks(_q, null, CLAP_SPARKS);
+    ctx.fx.scorch(_q, Math.min(4, R * 0.3), 0.6);
+    this.groundArcs(px, top, pz, R);
     this.shake(0.8);
     this.impactHit('clap', _q.set(px, top + 1, pz));
     this.b.audio.play('thunder');
@@ -646,6 +772,32 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     this.stormStrikes = STORM_STRIKES;
     this.stormStrikeT = 0.12;
     this.stormTickT = 0.25;
+  }
+
+  /** THUNDERCLAP ground arcs: CLAP_ARCS (LOW quality: fewer) jagged bolts racing out along the floor from the rover
+   *  to the clap radius, each throwing a fork off to the side partway out. Visual only. */
+  private groundArcs(px: number, top: number, pz: number, R: number): void {
+    const n = currentPreset().fxScale < 1 ? Math.ceil(CLAP_ARCS * 0.6) : CLAP_ARCS;
+    const t = this.ctx.terrain;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2 + Math.random() * 0.5;
+      const s = Math.sin(a);
+      const c = Math.cos(a);
+      _p.set(px + s * 1.6, top + 0.35, pz + c * 1.6);
+      const bx = px + s * R;
+      const bz = pz + c * R;
+      _q.set(bx, waveFloor(t, top, bx, bz) + 0.2, bz);
+      this.lightning.bolt(_p, _q, CLAP_ARC);
+      // The fork: from 40-65% of the way out, veering 25-45 deg off, ~40% of R long (kept inside the radius).
+      const k = 0.4 + Math.random() * 0.25;
+      _r.lerpVectors(_p, _q, k);
+      const b = a + (Math.random() < 0.5 ? -1 : 1) * (0.45 + Math.random() * 0.35);
+      const L = Math.min(R * (1 - k) * 0.9, R * 0.4);
+      const fx = _r.x + Math.sin(b) * L;
+      const fz = _r.z + Math.cos(b) * L;
+      _f.set(fx, waveFloor(t, top, fx, fz) + 0.2, fz);
+      this.lightning.bolt(_r, _f, CLAP_FORK);
+    }
   }
 
   /** The clap shocks its own pilot: flat damage squared by Overload heat, bypassing the Battery Shield, i-frames
@@ -785,6 +937,8 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     }
     _q.set(x, top + 0.12, z);
     ctx.fx.ring(_q, SUPERCELL_RADIUS * (0.4 + 0.3 * i), 0xbff0ff);
+    // A blue-violet shockwave per wave, the last one out to the full SUPERCELL radius.
+    this.vis.wave(x, this.snowTop(x, top, z, SUPERCELL_RADIUS * 0.5), z, SUPERCELL_RADIUS * (0.4 + 0.3 * i));
     this.shake(0.7);
     this.impactHit('clap', _q.set(x, top + 1, z));
     this.b.audio.play('thunder', { pitch: 0.85 + 0.15 * i });
@@ -796,9 +950,16 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     return (this.cloud ??= Object.assign(new StormCloud(this.ctx.scene), { camera: this.ctx.camera ?? null }));
   }
 
-  /** Build the storm cloud now (hidden) so the load-time warm-up compiles it (render/warmup.ts). */
+  /** Build the storm cloud and the dedicated meshes now (hidden) so the load-time warm-up compiles them
+   *  (render/warmup.ts). */
   prewarm(): void {
     void this.storm;
+    void this.vis;
+  }
+
+  /** Visible off-scene stand-ins of the hidden dome / fence / impact materials (Game's warm set). */
+  warmMeshes(): THREE.Object3D[] {
+    return this.vis.warmMeshes();
   }
 
   /** One visual sky strike from `a` (under the cloud) to the ground at `b`: the bolt, a fork, sparks, a glow pool,
@@ -915,6 +1076,7 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     this.stormStrikes = 0;
     this.scT = -1;
     this.cloud?.clear();
+    this.vfx?.clear();
     this.shield = this.b.stats.shieldMax;
     this.shieldDelay = 0;
     this.arcLock = null;

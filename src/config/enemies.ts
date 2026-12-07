@@ -83,7 +83,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     special: 'Sneaky fast hover-bot with a vacuum nozzle. Targets the player\'s HELD SNOWBALL: if the plow holds a ball it darts in, and on contact steals 50% (plow.stealSnow(0.5)) — glows bigger/bluer while carrying snow — then flees to the far side. Killing a loaded thief drops the snow (ctx.snow.addSnow). If the plow has no ball, it vacuums snow off the ground near the plow instead (ctx.snow.collectDisc) to deny ammo.',
   },
   bulldoza: {
-    type: 'bulldoza', name: 'BULLDOZA', title: 'The Yard Boss', hp: 650, speed: 4, radius: 2.4, mass: 6, ramDamage: 28, armor: 4, coins: 120, isBoss: true, color: 0xffb400, accent: 0x111111,
+    type: 'bulldoza', name: 'BULLDOZA', title: 'The Yard Boss', hp: 900, speed: 4, radius: 2.4, mass: 6, ramDamage: 28, armor: 4, coins: 140, isBoss: true, color: 0xffb400, accent: 0x111111,
     special: 'Giant yellow/black bulldozer with hazard stripes, horns on the blade, smokestacks. Moves: (1) CHARGE — 1.0s telegraph (revs, smoke, red headlights, a red ground stripe shows its path toward the plow), then barrels straight at 20 m/s for up to 2.5s; contact = ramDamage x1.5 + huge knockback. If the charge hits an ARENA wall it is STUNNED for 2.5s (dizzy stars, takes x1.5 damage). (2) SHOVE — when plow within 5m: 0.6s wind-up, short lunge, ramDamage. Below 50% HP: charges twice in a row.',
   },
   frostbyte: {
@@ -111,7 +111,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     special: 'A scrapper in THE DONALD\'s colors with a red cap. Summoned in a ring during RALLY (scrapper AI); while the rally lasts it is faster and hits harder.',
   },
   donald: {
-    type: 'donald', name: 'THE DONALD', title: 'Tremendous Plow of the Tower', hp: 2600, speed: 5, radius: 3.0, mass: 9, ramDamage: 30, armor: 8, coins: 450, isBoss: true, color: 0xf4f1e8, accent: 0xe0a91c,
+    type: 'donald', name: 'THE DONALD', title: 'Tremendous Plow of the Tower', hp: 2200, speed: 5, radius: 3.0, mass: 9, ramDamage: 30, armor: 8, coins: 450, isBoss: true, color: 0xf4f1e8, accent: 0xe0a91c,
     special: 'Huge gold-and-white caricature plow (orange face, swoopy blond hair, red cap, long red tie). (1) BUILD THE WALL: snow-brick wall lines rise across the arena (1.0s ground-stripe telegraph), block movement for 9s, smashed by slams / dash strikes. (2) DEPORTATION: 1.2s tractor-beam ring near the plow; inside when it fires = flung to the far edge, held ball lost (bots too). (3) RALLY: parks at the podium, summons a ring of red-cap rally bots, takes 60% less damage, bots buffed; wrecking half of them or smashing the podium breaks it (boss stunned). SHOVE / STEAMROLL charge between. Phase 2 at 50%: GOLD PLATED (reflects 15% of damage), faster, more walls, taunts.',
   },
   gunner: {
@@ -143,7 +143,7 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     special: 'Always spawned as a PAIR joined by a gold energy tether (driving through it zaps you and throws you off). Wreck one and it drops as a smoking HUSK: its partner ENRAGES (faster) and rushes over to REVIVE it (2.5 s channel, a gold beam; a big hit or knockback interrupts it), back at 50% HP. Wreck the partner while the other is a husk and both go down: within 4 s of each other = SEVERED! bonus coins.',
   },
   omega: {
-    type: 'omega', name: 'MEGAPLOW Ω', title: 'The Final Machine', hp: 2400, speed: 4.5, radius: 3.2, mass: 10, ramDamage: 30, armor: 8, coins: 400, isBoss: true, color: 0x22252b, accent: 0xff1744,
+    type: 'omega', name: 'MEGAPLOW Ω', title: 'The Final Machine', hp: 2700, speed: 4.5, radius: 3.2, mass: 10, ramDamage: 30, armor: 8, coins: 480, isBoss: true, color: 0x22252b, accent: 0xff1744,
     special: 'Colossal black-and-chrome mega plow with a triple blade, glowing red core and hazard lights. Three phases (announce each with a roar + shake). P1 (100-66%): CHARGE (1.0s telegraph, 18 m/s, wall-hit = 2s stun) and SHOVE (0.6s, when within 6m). P2 (66-33%): adds GROUND POUND — 1.1s telegraph (it rears up, a red ring of radius 8 appears on the ground), slams down: ramDamage x1.2 to anything within 8m + knockback (get out of the ring!); summons 3 scrappers at the start of P2. P3 (<33%): ENRAGED (red core pulsing, speed x1.35), combos CHARGE -> GROUND POUND, summons 2 brutes once. Core vulnerability: after a ground pound it is exposed for 1.5s (takes x1.5).',
   },
   chairman: {

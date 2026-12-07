@@ -41,7 +41,8 @@ async function session(w, h, tag) {
     return true;
   };
   // Skip the auto tutorial, land on the main menu.
-  await page.evaluate(() => { const g = window.__game; g.toMenu(); });
+  // The Paint Shop opens after the first arena on a new save (ui/unlocks.ts): an old save with everything open.
+  await page.evaluate(() => { const g = window.__game; g.ctx.progression.data.rosterOpen = true; g.toMenu(); });
   await shot('menu');
 
   if (await hubTile('build', 'paint')) {

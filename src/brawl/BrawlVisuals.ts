@@ -8,6 +8,9 @@ import { V_LANDED, bonkCeiling, followRide, rebaseRide, snowRide, stepVertical }
 import { RIVAL_R, SLAM_WIND, WHIRL_T, COCOA_MAX, COCOA_EVERY, COCOA_HEAL, RIVAL_HEIGHT, RIVAL_ICE_LINGER, _cam, clamp, type Fighter, type Debris } from './shared';
 import type { Rival } from './rival';
 import { BrawlBase } from './BrawlBase';
+import { groundClamp } from '../entities/plow/suspension';
+import { kickScale } from '../entities/plow/kick';
+import { effectiveTier } from '../core/settings';
 
 const _surf = makeSurface();
 const _v = new THREE.Vector3();
@@ -166,10 +169,44 @@ export abstract class BrawlVisuals extends BrawlBase {
       rig.body.rotation.y = 0;
       rig.tornado.visible = false;
     }
-    rig.body.rotation.z = r.lean;
-    // Slam wind-up: rear back, then lunge.
+    // Suspension (entities/plow/suspension.ts, the rig's tune): squat / dive / roll / landings / hits on the body,
+    // wheels tucked under it. Rivals far off (nearer on LOW) rest instead.
+    const sus = r.sus;
+    const t = rig.tune;
+    const acc = dt > 0 ? (r.speed - r.lastSpeed) / dt : 0;
+    r.lastSpeed = r.speed;
+    let dh = r.heading - r.lastHeading;
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    r.lastHeading = r.heading;
+    const air = v.airborne;
+    let aVert = 0;
+    if (!r.susPrimed || air || dt <= 0) r.susVy = 0;
+    else {
+      const vy = (r.position.y - r.susY) / dt;
+      if (!r.susAir) aVert = (vy - r.susVy) / dt;
+      r.susVy = vy;
+    }
+    r.susY = r.position.y;
+    r.susAir = air;
+    r.susPrimed = true;
+    if (this.near(r.position.x, r.position.z, effectiveTier() === 'low' ? 40 : 70)) sus.step(t, dt, acc, r.speed * (dt > 0 ? dh / dt : 0), aVert, air);
+    else if (!sus.settled) sus.reset();
+    // Slam wind-up: rear back, then lunge (on top of the springs).
     const slamK = r.slamT >= 0 ? (r.slamT < SLAM_WIND ? -0.12 * (r.slamT / SLAM_WIND) : 0.1) : 0;
-    rig.body.rotation.x += (slamK - rig.body.rotation.x) * Math.min(1, dt * 18);
+    r.slamPose += (slamK - r.slamPose) * Math.min(1, dt * 18);
+    const pitch = sus.outPitch(t) + r.slamPose;
+    const roll = sus.outRoll(t);
+    let heave = sus.outHeave(t);
+    const lift = groundClamp(t, heave, pitch, roll);
+    if (lift > 0) {
+      sus.bump(lift);
+      heave += lift;
+    }
+    rig.body.rotation.x = pitch;
+    rig.body.rotation.z = roll;
+    r.susH = heave;
+    rig.body.position.y = heave;
+    rig.setPose(heave, pitch, roll, sus.air);
     // Wheels.
     r.wheelSpin += r.speed * dt;
     rig.setWheelSpin(r.wheelSpin);
@@ -221,6 +258,13 @@ export abstract class BrawlVisuals extends BrawlBase {
     if (r.bubble.t > 0) r.bubble.place(r.position.x, r.position.y + top + 2.4, r.position.z, _cam);
   }
 
+  /** A hit shoving rival r with world velocity (vx, vz) m/s: its body leans along the shove (suspension). */
+  protected shoveRival(r: Rival, vx: number, vz: number): void {
+    const s = Math.sin(r.heading);
+    const c = Math.cos(r.heading);
+    r.sus.shove(r.rig.tune, vx * c - vz * s, vx * s + vz * c, kickScale());
+  }
+
   /** Vertical motion, the surface under the rival (slope / ice / lava for next frame) and its hull tilt. */
   protected vertical(r: Rival, dt: number): void {
     const terr = this.ctx.terrain;
@@ -237,6 +281,7 @@ export abstract class BrawlVisuals extends BrawlBase {
       else if (r.ice > 0) r.ice = Math.max(0, r.ice - dt / RIVAL_ICE_LINGER);
     }
     if (code === V_LANDED) {
+      r.sus.land(r.rig.tune, v.impact, kickScale());
       this.ctx.events.emit('enemyLanded', { enemy: r, impact: v.impact });
       if (this.near(p.x, p.z, 45)) {
         const k = Math.min(1, v.impact / 18);
@@ -339,19 +384,16 @@ export abstract class BrawlVisuals extends BrawlBase {
     const charging = t >= 0;
     b.telegraph.visible = charging;
     b.fill.visible = charging;
-    if (!charging) {
-      rig.body.position.y = 0;
-      return;
-    }
+    if (!charging) return; // (animate set the suspension heave)
     if (t < POUND_CROUCH) {
       const k = t / POUND_CROUCH;
-      rig.body.position.y = -0.18 * Math.sin(k * Math.PI * 0.5);
+      rig.body.position.y = r.susH - 0.18 * Math.sin(k * Math.PI * 0.5);
       b.telegraph.scale.setScalar(POUND_R * (0.3 + 0.7 * k));
       b.telegraphMat.opacity = 0.4 + 0.4 * k;
       b.fillMat.opacity = 0.08 + 0.1 * k;
     } else {
       const u = Math.min(1, (t - POUND_CROUCH) / POUND_HOP);
-      rig.body.position.y = POUND_HOP_H * (u < 0.55 ? Math.sin((u / 0.55) * Math.PI * 0.5) : Math.cos(((u - 0.55) / 0.45) * Math.PI * 0.5));
+      rig.body.position.y = r.susH + POUND_HOP_H * (u < 0.55 ? Math.sin((u / 0.55) * Math.PI * 0.5) : Math.cos(((u - 0.55) / 0.45) * Math.PI * 0.5));
       b.telegraph.scale.setScalar(POUND_R);
       b.telegraphMat.opacity = 0.75 + 0.25 * Math.sin(this.time * 40);
       b.fillMat.opacity = 0.2 + 0.08 * Math.sin(this.time * 40);

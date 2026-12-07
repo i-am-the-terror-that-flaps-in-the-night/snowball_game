@@ -62,6 +62,8 @@ export interface RevenantVehicleParts {
   update(dt: number, s: RevenantRigState): void;
   /** Snap the claws to their parked display pose (the menu backdrop does not update the rig). */
   park(): void;
+  /** Suspension (Plow): each ring wheel's tuck (m, + up; order of REVENANT_WHEELS) and counter-camber (rad). */
+  setWheelLift(lift: ArrayLike<number>, camber: number): void;
 }
 
 /** The Reliquary capsule: centre (model space), radius, length. Souls swirl inside it. */
@@ -77,6 +79,8 @@ const WHEELS = [[-0.95, 1.45], [0.95, 1.45], [-0.95, -1.25], [0.95, -1.25]] as c
 const WHEEL_R = 0.48;
 /** Hubless wheels sit a touch outboard of the plates. */
 const WHEEL_X = 1.06;
+/** Ring wheel centres (x, z) as built: the Plow's suspension reads them. */
+export const REVENANT_WHEELS: readonly (readonly [number, number])[] = WHEELS.map(([x, z]) => [Math.sign(x) * WHEEL_X, z] as const);
 
 /** Side profile (z, y) of the void core (extruded across the width): a long low wedge, nose down (reshape: a rolled
  *  bullet nose, a hood sweeping up in one convex curve, a rounded tail). */
@@ -323,10 +327,13 @@ export function buildRevenantVehicle({ mats }: VehicleBuildIn): VehicleBuild<Rev
   const runeMat = new THREE.MeshBasicMaterial({ color: REV_BRIGHT, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false });
   const spokes: THREE.Group[] = [];
   const runes: THREE.Mesh[] = [];
+  /** Each ring's suspension tuck (setWheelLift); the rune rings ride with it. */
+  const lifts = new Float32Array(WHEELS.length);
   for (const [x, z] of WHEELS) {
     const sx = Math.sign(x);
     const w = new THREE.Group();
     w.position.set(sx * WHEEL_X, WHEEL_R, z);
+    w.rotation.order = 'ZYX'; // spin about the axle first, then the suspension's counter-camber
     const tyre = new THREE.Mesh(tyreGeo, tyreMat);
     tyre.castShadow = true;
     w.add(tyre, new THREE.Mesh(rimGeo, stripMat));
@@ -508,7 +515,7 @@ export function buildRevenantVehicle({ mats }: VehicleBuildIn): VehicleBuild<Rev
     for (let i = 0; i < spokes.length; i++) spokes[i].rotation.x = spin;
     for (let i = 0; i < runes.length; i++) {
       runes[i].rotation.z = t * (0.6 + i * 0.13) * (i % 2 ? -1 : 1);
-      runes[i].position.y = WHEEL_R + 0.04 * Math.sin(t * 2 + i);
+      runes[i].position.y = WHEEL_R + lifts[i] + 0.04 * Math.sin(t * 2 + i);
     }
     runeMat.opacity = 0.55 + 0.3 * flick(t, 4.4);
     // Ribbons: stream back from their roots, rippling (harder at speed), drooping when parked.
@@ -598,5 +605,12 @@ export function buildRevenantVehicle({ mats }: VehicleBuildIn): VehicleBuild<Rev
     skel.visible = ph > 0.01 || hull.visible;
     claws.rifts.visible = hull.visible;
   };
-  return { group, parts: { stripMat, reliquary, beacon, heads, update, park: claws.park } };
+  const setWheelLift = (lift: ArrayLike<number>, camber: number) => {
+    for (let i = 0; i < spokes.length; i++) {
+      lifts[i] = lift[i] ?? 0;
+      spokes[i].position.y = WHEEL_R + lifts[i];
+      spokes[i].rotation.z = camber;
+    }
+  };
+  return { group, parts: { stripMat, reliquary, beacon, heads, update, park: claws.park, setWheelLift } };
 }

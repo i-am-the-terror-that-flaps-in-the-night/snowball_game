@@ -64,19 +64,28 @@ up late game. It still plows snow into a ball: the ball grows as you plow and st
     stacks, a deep-coloured outline round each. The hull gets an **edge outline** and a **ground underglow ring** in the
     stack colour that pulse faster with stacks and dim as the window runs out. A new stack pops two rings and sparks at
     the target with a floating "STREAK x2 / x3 / x4". ON STREAK: embers and hot sparks off the blade and the flanks, and
-    orange / gold arcs crackling round the hull. The finisher: a huge expanding red-orange ground shockwave with a wall
-    and flash, ice shards and chunks flung out round the rim, "SHOCKWAVE!".
+    orange / gold arcs crackling round the hull. Every stacking slam sends a molten ground wave and a short flame wall out
+    to the slam zone (hotter with stacks). The finisher: two molten waves (the outer one with a tall flame wall) out to
+    the finisher zone, a white-hot dome flash, a ring of flame tongues and a cracked, glowing burn, ice shards and chunks
+    flung out round the rim, "SHOCKWAVE!". PLOW RUSH: flames lick off the blade while it charges; while rushing it trails
+    fire and embers off both blade edges.
   - **HUD**: a STREAK meter over the ability row, 4 pips filling in the stack colours, a bar that drains with the 3.5 s
     window (blinking in its last 30%), flashing hot "ON STREAK!" at 4; a white burst when the finisher spends it, a grey
     shake when it runs out.
 
 **F: Inferno**, a free fire cone (10 m base reach, more with Inferno Exhaust) that burns bots and ends in a fireball.
+Looks (`src/fx/FlameCone.ts`, `src/fx/fireFx.ts`): a streaky shader flame jet with a hot core and a soot shell, fire
+billows, tongues and embers over it and scorch under it; in its last 0.45 s a fireball (white core, flame shell, smoke
+trail) flies to the blast point, which goes off as a churning fire dome with a molten ground wave out to the blast
+radius, flames round the rim and a charred scorch. Burning bots are wrapped in licking flames.
 
 Line: Inferno Exhaust (hotter, faster fire), Shatter Slam (slams throw ice shards at bots around the impact), Snow
 Reserve (keep part of your ball after a slam), Slam Combo (back-to-back slams hit harder, stacking up to 3 times; +24% per stack at level 3, +39% at level 8).
 
-**Ultimate: FIRESTORM.** Fire damage fills the meter; when it's full, F fires a 360° fire nova that leaves burning
-ground.
+**Ultimate: FIRESTORM.** Fire damage fills the meter; when it's full, F fires a 360° fire nova (14 m) that leaves burning
+ground. Looks: a flame wall and molten waves sweep out to the nova radius (stopping at deck edges), a fire mushroom
+rises from the cast; the burning ground is magma-cracked rock that cools to char over its life (and fades 1.4 s after),
+with flame patches, fire tornadoes and ember rain on it.
 
 Vehicles switched to the SNOWBALL kit (⚙ Settings) keep the old SPACE: a tap slams the held ball.
 
@@ -197,7 +206,7 @@ puddle sludge holds bots (0.6 s per tick).
 ## ARSENAL 🎯
 
 Not a plow at all: a futuristic magnetic / laser vehicle with no blade and no snowball (+10% speed, -10% HP). **Every
-weapon hits bots 1.4x as hard** (Campaign, Survival, Brawl); in the Duel it fights at normal strength. Two huge rugged
+weapon hits bots 1.25x as hard** (Campaign, Survival, Brawl); in the Duel it fights at normal strength. Two huge rugged
 off-road wheels carry the nose (armoured hubs, glowing cyan rims, they spin with the ground speed); there are no
 wheels at the back: the rear hovers on a **gyro core**, three thin armoured rings nested like a gyroscope, each
 spinning on its own axis round a small white-hot crystal, held in an armoured cradle between two short struts and
@@ -240,7 +249,7 @@ singularity) rips a shard off it, bosses every 6% (at most 2 per hit), and every
 own shard hits and the field count at a quarter rate (a ring grinding a boss slowly tops itself up, but stays full only
 while you fight). A shard torn off within 12 m flies in and orbits the vehicle 3.5 m out for 15 s, up to 4 + level
 shards (12 at most); each shard that passes through a bot hits it, each bot at most every 0.4 s per shard; all of it
-gets the 1.4x PvE bonus against bots. In the Duel the opponent sheds shards the same way.) The line ids are the old ones (armCannon,
+gets the 1.25x PvE bonus against bots. In the Duel the opponent sheds shards the same way.) The line ids are the old ones (armCannon,
 armLaser, armMissiles, ...), so saved levels carry over.
 
 The snowball lines still pay off: Packed Ice is the damage multiplier for every weapon, Mega Hopper adds laser
@@ -295,7 +304,8 @@ of the other pilot's max HP you deal. SOUL GRASP spends them; banked souls power
   front of the nose; 20% wider, triple damage (`BIG_MULT`; the longer wait makes it exactly the old damage a second:
   1 + 1 + 3 over 0.4 + 0.4 + 0.7 s, against 1 + 1 + 2 over 1.2 s), and it hits Haunted bots twice. 8.6 damage a rake
   fresh (x your damage mult). Spectral claw gouges (a dark edge, a violet body, a hot core) tear across the arc ahead,
-  two crossing sets on the big Reap. In the Duel it hits the other pilot at 80% (one hit even on the big Reap).
+  two crossing sets on the big Reap. Only the nearest bot in the arc takes the full rake; the rest take 82%. In the
+  Duel it hits the other pilot at 86% (one hit even on the big Reap).
 - **E: PHASE.** 1.2 s spectral: +30% top speed, through bots, props and attacks (no damage taken, no pulls, tows or
   knockback). Every bot passed through is Haunted. On exit, **MANIFEST**: a ghostfire shockwave (5 m, 30 damage),
   +25% damage and +0.8 m for every soul taken in that Phase. Recharges in 6 s (Ectoplasm and Nitro Dash shorten it,
@@ -316,7 +326,7 @@ a faster PHASE recharge; Whirlwind Turbine = a harder MANIFEST; Overclock = fast
 past the nearest target at 30%). F with the meter full: the beacon tolls three times and the arena darkens under a
 purple fog; for 7 s you lead a stampede of 8 phantom hearses (+1 per banked soul, 18 at most): outlined, translucent
 ghost copies of the hull that follow your exact path like a snake. You are PHASED the whole time, and anything on the
-path is trampled by every rider that passes (1.6x Soul Chains damage a rider, each rider hits a bot at most every
+path is trampled by every rider that passes (1.7x Soul Chains damage a rider, each rider hits a bot at most every
 0.5 s). At the end they all converge on you and ERUPT (10 m +0.3 m per soul spent; 4x Soul Chains damage +0.5x per
 soul spent; the souls are consumed). In the Duel the riders hit the other pilot as they pass, under the usual Duel ultimate cap.
 

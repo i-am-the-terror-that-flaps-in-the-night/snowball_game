@@ -25,7 +25,7 @@ deals x1.95 and takes x0.77, ARSENAL deals x0.85 and takes x0.6, ISOTOPE takes x
 x1.18, the Classic deals x0.97; these are the late-garage values, eased in from fresh ones as the garage grows:
 BRUTUS x0.78 / x1, VOLT-9 x1.8, the Classic x0.9, ARSENAL takes x0.58; REVENANT is neutral, x1 / x1), measured on real autopiloted duels so that every vehicle wins roughly a third to two
 thirds of its matchups; campaign, Survival and Brawl never see them. REVENANT's own Duel rules live in its kit
-(`src/entities/combat/revenant.ts`): REAP hits a pilot at 80% (`DUEL_REAP`), souls come from damage dealt (one per 10%
+(`src/entities/combat/revenant.ts`): REAP hits a pilot at 86% (`DUEL_REAP`), souls come from damage dealt (one per 10%
 of the foe's max HP) instead of wrecks, PHASE is a real dodge window (no damage, no pulls or tows, no knockback), and
 SOUL GRASP holds the other pilot 0.6 s (`DamageOpts.hold`). See [balance.md](balance.md) ("Duel balance at high").
 

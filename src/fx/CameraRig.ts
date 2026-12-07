@@ -4,6 +4,9 @@ import { ARENA } from '../core/types';
 import type { CameraRigAPI, GameContext } from '../core/types';
 import { settings, shakeScale } from '../core/settings';
 import type { RayHit } from '../world/Terrain';
+import {
+  CAM_FX, STYLE, aberrFromKick, aberrFromPunch, aberrFromShake, aberrFromThump, approach, bankTarget, restCamFx, rushTarget,
+} from './cameraStyle';
 
 /* Close-quarters follow: high and a bit back so the bots around the plow stay in view. */
 const BACK = 12;
@@ -54,6 +57,7 @@ const OCCLUDE_OUT = 2;
 const FOCUS_UP = 1.4;
 
 const _cine = new THREE.Vector3();
+const _proj = new THREE.Vector3();
 const _hit: RayHit = { t: 0, x: 0, y: 0, z: 0, what: 'ground' };
 
 function damp(k: number, dt: number): number {
@@ -116,9 +120,20 @@ export class CameraRig implements CameraRigAPI {
   private followInit = false;
   /** Occlusion pull-in: 0 = full distance, 1 = all the way to the focus (smoothed). */
   private occl = 0;
+  /** Camera style (fx/cameraStyle.ts): RUSH 0..1, the bank roll (rad), the plow heading last frame + smoothed yaw
+   *  rate (rad/s), and the colour-split level (decays). */
+  private rush = 0;
+  private roll = 0;
+  private prevHeading = 0;
+  private yawRate = 0;
+  private aberr = 0;
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    // Motion pass impact tiers (fx/hitReact.ts): the player's smash-tier hits (white impact frames) also split colours.
+    ctx.events?.on('impact', (e) => {
+      if (e.mine && e.tier >= 3) this.jolt(e.boss ? STYLE.aberrSmashBoss : STYLE.aberrSmash);
+    });
   }
 
   setMode(mode: 'follow' | 'menu'): void {
@@ -133,6 +148,8 @@ export class CameraRig implements CameraRigAPI {
     this.kickOff.set(0, 0, 0);
     this.kickVel.set(0, 0, 0);
     this.punchT = 0;
+    this.rush = this.roll = this.yawRate = this.aberr = 0;
+    restCamFx();
   }
 
   snap(): void {
@@ -148,9 +165,16 @@ export class CameraRig implements CameraRigAPI {
   addShake(intensity: number): void {
     // Scaled by the settings-menu "Screen shake" slider (0 = off) and "Reduce screen shake".
     this.trauma = Math.min(MAX_TRAUMA, this.trauma + intensity * shakeScale());
+    this.jolt(aberrFromShake(intensity));
+  }
+
+  /** Colour split on a big hit (Camera effects setting; independent of the shake slider). */
+  private jolt(v: number): void {
+    if (v > this.aberr && this.mode === 'follow' && settings.cameraFx) this.aberr = v;
   }
 
   thump(impact: number): void {
+    this.jolt(aberrFromThump(impact));
     const a = Math.min(THUMP_MAX, Math.max(0, impact) * THUMP_PER) * shakeScale();
     if (a <= 0.001) return;
     // Same critically damped spring as the kick, pushed straight down.
@@ -158,6 +182,7 @@ export class CameraRig implements CameraRigAPI {
   }
 
   kick(dx: number, dz: number, amount: number): void {
+    this.jolt(aberrFromKick(amount));
     const a = amount * shakeScale();
     if (a <= 0.001) return;
     // Impulse that makes the critically damped spring peak at ~`a` metres.
@@ -168,6 +193,7 @@ export class CameraRig implements CameraRigAPI {
   }
 
   punchFov(degrees: number): void {
+    this.jolt(aberrFromPunch(degrees, PUNCH_MAX));
     const d = THREE.MathUtils.clamp(degrees * shakeScale(), -PUNCH_MAX, PUNCH_MAX);
     if (Math.abs(d) < 0.05) return;
     // A bigger punch overrides a smaller one still playing.
@@ -219,8 +245,10 @@ export class CameraRig implements CameraRigAPI {
     const p = plow.position;
     const max = this.ctx.stats.maxSpeed || 1;
     const big = ARENA.maxX > 50;
-    const back = (big ? BIG_BACK : BACK) + 1.5 * Math.min(1.3, Math.max(0, plow.speed) / max) + DASH_PULL * this.dashBlend + HANDLING.camBack * this.fast;
-    const up = (big ? BIG_UP : UP) + 0.8 * this.dashBlend + HANDLING.camUp * this.fast;
+    const backBase = (big ? BIG_BACK : BACK) + 1.5 * Math.min(1.3, Math.max(0, plow.speed) / max) + DASH_PULL * this.dashBlend + HANDLING.camBack * this.fast;
+    const rush = this.rush;
+    const back = backBase - STYLE.rushCloser * rush;
+    const up = (big ? BIG_UP : UP) + 0.8 * this.dashBlend + HANDLING.camUp * this.fast - STYLE.rushDrop * rush;
     let x = p.x - sx * back;
     let z = p.z - cz * back;
     // Keep the camera near the arena; when it is out past a wall, lift it so the wall never blocks the view.
@@ -246,7 +274,7 @@ export class CameraRig implements CameraRigAPI {
     } else this.followInit = false;
     this.tmpPos.set(x, py + up + lift, z);
     const ahead = AHEAD + HANDLING.camAhead * this.fast;
-    this.tmpLook.set(p.x + sx * ahead, py + 0.5, p.z + cz * ahead);
+    this.tmpLook.set(p.x + sx * ahead, py + 0.5 + STYLE.rushLookUp * rush, p.z + cz * ahead);
     if (this.cineT > 0) this.blendCinematic();
     if (terr && terr.active) this.occlude(dt, p.x, p.y + FOCUS_UP, p.z);
   }
@@ -296,6 +324,7 @@ export class CameraRig implements CameraRigAPI {
 
   update(dt: number): void {
     this.t += dt;
+    this.updateStyle(dt);
     if (this.cineT > 0) this.cineT = Math.max(0, this.cineT - dt);
     this.updateKick(dt);
     const plowD = this.ctx.plow;
@@ -326,7 +355,7 @@ export class CameraRig implements CameraRigAPI {
     const plow = this.ctx.plow;
     if (this.mode === 'follow' && plow) {
       const max = this.ctx.stats.maxSpeed || 1;
-      targetFov = BASE_FOV + 5 * Math.min(1, Math.abs(plow.speed) / max) + (settings.speedFov ? HANDLING.camFov * this.fast : 0);
+      targetFov = BASE_FOV + 5 * Math.min(1, Math.abs(plow.speed) / max) + (settings.speedFov ? HANDLING.camFov * this.fast + STYLE.rushFov * this.rush : 0);
       const dashing = plow.dashing;
       if (dashing && !this.wasDashing) this.kickFov(DASH_FOV_KICK);
       this.wasDashing = dashing;
@@ -345,6 +374,69 @@ export class CameraRig implements CameraRigAPI {
     this.trauma = Math.max(0, this.trauma - 1.7 * dt);
     this.lastKick = kick;
     this.apply(kick);
+  }
+
+  /**
+   * Camera style (fx/cameraStyle.ts): RUSH and the speed lines at top speed / in a dash, the bank roll from the yaw
+   * rate, the colour split's decay, and the slow-mo / kill-cam focus blur + letterbox. Writes CAM_FX for the renderer.
+   */
+  private updateStyle(dt: number): void {
+    const fx = CAM_FX;
+    fx.time += dt;
+    const plow = this.ctx.plow;
+    if (this.mode !== 'follow' || !plow || !settings.cameraFx || dt <= 0) {
+      if (this.mode !== 'follow' || !settings.cameraFx) {
+        this.rush = this.roll = this.aberr = 0;
+        restCamFx(fx);
+      }
+      if (plow) this.prevHeading = plow.heading;
+      return;
+    }
+    // Yaw rate (wrapped heading delta), lightly smoothed so steering jitter doesn't wobble the horizon.
+    let dh = (plow.heading - this.prevHeading) % (Math.PI * 2);
+    if (dh > Math.PI) dh -= Math.PI * 2;
+    if (dh < -Math.PI) dh += Math.PI * 2;
+    this.prevHeading = plow.heading;
+    const rate = THREE.MathUtils.clamp(dh / dt, -8, 8);
+    this.yawRate += (rate - this.yawRate) * damp(10, dt);
+    const max = this.ctx.stats.maxSpeed || 1;
+    const speedFrac = plow.dead ? 0 : Math.abs(plow.speed) / max;
+    const cine = this.cineT > 0 ? this.cineWeight() : 0;
+    // RUSH (camera drop): sustained top speed only; a dash shows lines but keeps its own pull-back.
+    this.rush = approach(this.rush, cine > 0 ? 0 : rushTarget(speedFrac), STYLE.rushIn, STYLE.rushOut, dt);
+    const lines = Math.max(this.rush, plow.dashing ? STYLE.dashLines : 0) * (1 - cine);
+    fx.speed = approach(fx.speed, lines, 8, 4, dt);
+    // Bank into the turn (scaled down by Reduce screen shake / the shake slider, never during the kill-cam).
+    const bank = bankTarget(this.yawRate, speedFrac) * Math.min(1, shakeScale() + 0.35) * (1 - cine);
+    this.roll += (bank - this.roll) * damp(STYLE.bankRate, dt);
+    // Colour split: held through a hit-stop, then decays fast.
+    if (this.stopT <= 0) this.aberr = Math.max(0, this.aberr - STYLE.aberrDecay * dt);
+    fx.aberration = this.aberr;
+    // Focus: slow-mo or the kill-cam.
+    const slow = this.ctx.impact?.slowMoK ?? 0;
+    const focus = Math.max(slow, cine);
+    fx.focusBlur = approach(fx.focusBlur, focus, STYLE.focusIn, STYLE.focusOut, dt);
+    fx.letterbox = approach(fx.letterbox, focus > 0.3 ? 1 : 0, STYLE.barsIn, STYLE.barsOut, dt);
+  }
+
+  /** Kill-cam blend weight 0..1 (eases in, holds, eases out). */
+  private cineWeight(): number {
+    const u = 1 - this.cineT / this.cineDur;
+    const w = u < CINE_IN ? u / CINE_IN : u > 1 - CINE_OUT ? (1 - u) / CINE_OUT : 1;
+    return w * w * (3 - 2 * w);
+  }
+
+  /** Screen point the focus blur centres on: the kill-cam shot, else the plow. */
+  private projectFocus(cam: THREE.PerspectiveCamera): void {
+    const plow = this.ctx.plow;
+    if (this.cineT > 0) _proj.set(this.cineX, this.cineY + 0.8, this.cineZ);
+    else if (plow) _proj.set(plow.position.x, plow.position.y + 1, plow.position.z);
+    else return;
+    cam.updateMatrixWorld();
+    _proj.project(cam);
+    if (_proj.z > 1) return; // behind the camera
+    CAM_FX.focusX = THREE.MathUtils.clamp(_proj.x * 0.5 + 0.5, 0.1, 0.9);
+    CAM_FX.focusY = THREE.MathUtils.clamp(_proj.y * 0.5 + 0.5, 0.1, 0.9);
   }
 
   private updateKick(dt: number): void {
@@ -382,6 +474,8 @@ export class CameraRig implements CameraRigAPI {
       cam.rotateZ(noise(tt, 4.2) * s * 0.05);
       cam.rotateX(noise(tt, 9.1) * s * 0.025);
     }
+    if (this.mode === 'follow' && Math.abs(this.roll) > 1e-4) cam.rotateZ(this.roll);
+    if (CAM_FX.focusBlur > 0.002) this.projectFocus(cam);
     let punch = 0;
     if (this.punchT > 0) {
       const u = 1 - this.punchT / PUNCH_SECONDS; // 0 -> 1

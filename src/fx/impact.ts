@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, ImpactAPI, ImpactKind, ImpactOpts } from '../core/types';
 import { currentPreset, settings } from '../core/settings';
+import { TIER_SMASH, TIER_STOP } from './hitReact';
 
 /* Impact feel: game-wide hit-stop + slow-mo (a sim time scale read by Game.tick), directional camera punches,
  * a fixed pool of impact lights and a DOM flash / damage-vignette overlay. */
@@ -49,7 +50,9 @@ const KINDS: Record<ImpactKind, KindDef> = {
   punch: { color: 0xffa040, light: 55, range: 12, stop: 0.035, kick: 0.28, fov: -1.5, force: true },
   clap: { color: 0x8fd8ff, light: 150, range: 28, stop: 0.07, kick: 0.6, fov: -4 },
   meltdown: { color: 0x6dff3a, light: 120, range: 26, stop: 0.065, kick: 0.55, fov: -3.5 },
-  nuke: { color: 0x7dff4a, light: 600, range: 70, stop: 0.16, kick: 1.4, fov: -9, force: true, flash: 0.9, flashSec: 0.6, flashTint: '#8cff5a' },
+  /** ISOTOPE's NUKE. The light stays modest (was 600, which on HIGH bloom whited out about a third of the screen for
+   *  its first frames): the punch now comes from fx/isotopeFx.ts's flash, shock dome and mushroom cloud. */
+  nuke: { color: 0x7dff4a, light: 160, range: 70, stop: 0.16, kick: 1.4, fov: -9, force: true, flash: 0.9, flashSec: 0.6, flashTint: '#8cff5a' },
   /** The NUKE's green afterflashes: the pooled impact light re-fired green, a light green screen pulse, no hit-stop. */
   nukePulse: { color: 0x20ff40, light: 320, range: 64, stop: 0, kick: 0.25, fov: -1.5, flash: 0.22, flashSec: 0.32, flashTint: '#5dff3a' },
   /** The Classic's FIRESTORM: the NUKE's punch with a warm fire flash (not the ISOTOPE green). */
@@ -81,6 +84,8 @@ export class Impact implements ImpactAPI {
   private stopStart = -1;
   private stopEnd = -1;
   private slowT = 0;
+  /** This tick's slow-mo blend 0..1 (not hit-stop): the camera style's focus blur / letterbox read it. */
+  slowMoK = 0;
   private flashes: Flash[] = [];
   private overlay: HTMLDivElement;
   private flashEl: HTMLDivElement;
@@ -113,6 +118,11 @@ export class Impact implements ImpactAPI {
       if (enemy.isBoss && enemy.alive && damage >= 10) this.stop(KINDS.bossHit.stop);
     });
     ctx.events.on('bossDefeated', () => this.screenFlash(0.75, 0.45));
+    // Motion pass impact tiers: heavy hits get a short beat, smashes hold the white impact frames and freeze the
+    // sparks (merged into any running stop; only the player's own hits).
+    ctx.events.on('impact', ({ tier, mine, boss }) => {
+      if (mine && TIER_STOP[tier] > 0) this.stop(TIER_STOP[tier], tier >= TIER_SMASH && boss);
+    });
   }
 
   /** Quality preset (LOW): hide the pooled flash lights. Changes the scene's light count, so every lit program
@@ -162,11 +172,13 @@ export class Impact implements ImpactAPI {
   /** Sim time scale for this tick; advances the hit-stop / slow-mo timers by `realDt`. */
   step(realDt: number): number {
     let scale = 1;
+    this.slowMoK = 0;
     if (this.enabled) {
       if (this.now < this.stopEnd) scale = STOP_SCALE;
       if (this.slowT > 0) {
         const ramp = this.slowT < SLOWMO_RAMP ? this.slowT / SLOWMO_RAMP : 1; // 1 -> 0 at the tail
         const k = ramp * ramp * (3 - 2 * ramp);
+        this.slowMoK = k;
         scale = Math.min(scale, 1 - (1 - SLOWMO_SCALE) * k);
       }
     }
@@ -188,6 +200,7 @@ export class Impact implements ImpactAPI {
   clear(): void {
     this.stopStart = this.stopEnd = -1;
     this.slowT = 0;
+    this.slowMoK = 0;
     for (const f of this.flashes) {
       f.t = 0;
       f.light.intensity = 0;

@@ -46,7 +46,7 @@ const GRASP_STOP = 3.6;
 export const DUEL_GRASP_HOLD = 0.6;
 /** Duel: REAP sweeps hit the other pilot this hard (the claw rake is a melee hit: no area diminishing returns, and the
  *  foe it Haunts takes +25% on top, so at full strength it won nearly every high-tier trade in scripts/balance/duel2). */
-export const DUEL_REAP = 0.8;
+export const DUEL_REAP = 0.86;
 export const DUEL_SOUL_FRAC = 0.1;
 /** REAP: sweeps a second (Overclock speeds it up), half arc (rad), every BIG_EVERY-th is a big Reap (BIG_WIDTH x the
  *  reach and arc, BIG_MULT x damage, Haunted bots hit twice); knockback (m/s). The gap BEFORE a big Reap is BIG_WIND
@@ -80,7 +80,7 @@ const MAX_RIDERS = HUNT_RIDERS + SOULS_MAX;
 const RIDER_GAP = 0.42;
 const RIDER_R = 2.3;
 const RIDER_CD = 0.5;
-export const HUNT_TRAMPLE = 1.6;
+export const HUNT_TRAMPLE = 1.7;
 const FINALE_IN = 0.45;
 export const FINALE_BASE = 4;
 export const FINALE_SOUL = 0.5;
@@ -132,6 +132,10 @@ const FINALE_WHITE = { color: 0xffffff, count: 20, speed: 9, size: 0.25, gravity
 export const BURST_ULT_SHARE = 0.34;
 /** ...and a REAP sweep's damage past its nearest target. */
 export const REAP_ULT_SPLASH = 0.3;
+/** REAP on the other bots in the arc (not the nearest): x this damage. The claws rake a whole pack every sweep, which
+ *  put REVENANT's crowd damage ~40% over the next plow's mid / late; the main target is untouched (single target and
+ *  the Duel, one pilot, are unaffected). */
+export const REAP_SPLASH_DMG = 0.82;
 /** Innate lifesteal: every PHANTOM hit (REAP, MANIFEST, SOUL GRASP, SHADE bursts; not THE WILD HUNT's own damage)
  *  repairs the plow by this share of the damage dealt (the Duel: REV_LIFESTEAL_DUEL), on top of the Salvage Rig perk. */
 export const REV_LIFESTEAL = 0.06;
@@ -363,7 +367,8 @@ export class RevenantKit extends Kit implements VehicleKit, UltScript {
       this.h.ultFeedShare = i === near ? 1 : REAP_ULT_SPLASH;
       // (Duel: one hit; a second big Reap on a Haunted pilot two-shot the lighter plows.)
       const twice = big && !this.b.pvp && this.haunts.has(e) ? 2 : 1;
-      for (let k = 0; k < twice && e.alive; k++) this.hit(e, dmg, ox, oz, REAP_KNOCK * (big ? 1.6 : 1), { blade: big || !this.b.pvp, kind: Focus.Primary });
+      const hitDmg = i === near ? dmg : dmg * REAP_SPLASH_DMG;
+      for (let k = 0; k < twice && e.alive; k++) this.hit(e, hitDmg, ox, oz, REAP_KNOCK * (big ? 1.6 : 1), { blade: big || !this.b.pvp, kind: Focus.Primary });
       _p.set(e.position.x, e.position.y + e.radius, e.position.z);
       ctx.fx.burst(_p, REAP_HIT);
       ctx.fx.sparks(_p, null, REAP_SPARKS);
@@ -545,6 +550,7 @@ export class RevenantKit extends Kit implements VehicleKit, UltScript {
     }
     this.souls -= GRASP_COST;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.relicWorld(_q);
     ctx.fx.burst(_q, GRASP_BURST);
     ctx.fx.smoke(_q, GRASP_SMOKE);

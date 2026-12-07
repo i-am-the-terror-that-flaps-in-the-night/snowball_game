@@ -40,6 +40,7 @@ export class SettingsMenu {
   private perfBtns = new Map<boolean, HTMLButtonElement>();
   private ultCamBtns = new Map<boolean, HTMLButtonElement>();
   private comedyBtns = new Map<boolean, HTMLButtonElement>();
+  private camFxBtns = new Map<boolean, HTMLButtonElement>();
   private todBtns = new Map<TimeOfDay, HTMLButtonElement>();
   private limitBtns = new Map<number, HTMLButtonElement>();
   private assistBtns = new Map<boolean, HTMLButtonElement>();
@@ -237,6 +238,16 @@ export class SettingsMenu {
         this.refresh();
       }, cSeg));
     }
+    const cfRow = el('div', 'ss-set-row', undefined, vid);
+    el('span', 'ss-set-label', 'Camera effects', cfRow);
+    const cfSeg = el('div', 'ss-set-seg', undefined, cfRow);
+    for (const [on, label] of [[false, 'OFF'], [true, 'ON']] as [boolean, string][]) {
+      this.camFxBtns.set(on, this.btn(label, 'ss-ice ss-small', () => {
+        settings.cameraFx = on;
+        saveSettings();
+        this.refresh();
+      }, cfSeg));
+    }
 
     const drv = this.section('🏁 Driving');
     el('div', 'ss-set-note', 'Speed limiter caps your cruising speed (acceleration and dashes stay full). Steering assist nudges you very slightly toward a bot or boss just ahead. Both are off in the online Duel.', drv);
@@ -338,6 +349,7 @@ export class SettingsMenu {
     for (const [t, b] of this.todBtns) b.classList.toggle('ss-set-on', settings.timeOfDay === t);
     for (const [on, b] of this.ultCamBtns) b.classList.toggle('ss-set-on', settings.ultCam === on);
     for (const [on, b] of this.comedyBtns) b.classList.toggle('ss-set-on', settings.comedy === on);
+    for (const [on, b] of this.camFxBtns) b.classList.toggle('ss-set-on', settings.cameraFx === on);
     for (const [v, b] of this.limitBtns) b.classList.toggle('ss-set-on', settings.speedLimit === v);
     for (const [on, b] of this.assistBtns) b.classList.toggle('ss-set-on', settings.steerAssist === on);
     for (const [on, b] of this.speedFovBtns) b.classList.toggle('ss-set-on', settings.speedFov === on);

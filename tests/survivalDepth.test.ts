@@ -342,3 +342,35 @@ describe('spawn group hp multiplier', () => {
     expect(hp.frostbyte).toBeCloseTo(2 * MINIBOSS_HP);
   });
 });
+
+describe('toughness pass', () => {
+  it('garage scaling: none for a fresh pilot, grows past level 3, capped at x2 HP / x1.4 damage', async () => {
+    const { survivalPowerScale, SURVIVAL_POWER } = await import('../src/survival/SurvivalManager');
+    expect(survivalPowerScale(0)).toEqual({ hp: 1, dmg: 1 });
+    expect(survivalPowerScale(SURVIVAL_POWER.from)).toEqual({ hp: 1, dmg: 1 });
+    const mid = survivalPowerScale(SURVIVAL_POWER.from + 5);
+    expect(mid.hp).toBeCloseTo(1.5);
+    expect(mid.dmg).toBeCloseTo(1.2);
+    expect(survivalPowerScale(99).hp).toBeCloseTo(2);
+    expect(survivalPowerScale(99).dmg).toBeCloseTo(1.4);
+  });
+
+  it('the wave curve climbs harder late than early', async () => {
+    const { waveHpMult, waveDmgMult } = await import('../src/survival/SurvivalManager');
+    const old = (w: number) => (1 + 0.1 * (w - 1)) * Math.pow(1.02, w - 1);
+    expect(waveHpMult(1)).toBe(1);
+    expect(waveHpMult(10) / old(10)).toBeLessThan(1.12);
+    expect(waveHpMult(30) / old(30)).toBeGreaterThan(1.25);
+    expect(waveDmgMult(21)).toBeCloseTo(2.2);
+  });
+
+  it('normal waves never pass the bot cap, Tether Twin pairs counted as two', () => {
+    const { sv } = rig();
+    sv.reset(null);
+    for (let w = 1; w <= 40; w++) {
+      sv.nextWave();
+      if (!sv.special && !sv.modifier && !sv.isBossWave && !sv.milestone) expect(bots(sv)).toBeLessThanOrEqual(24);
+      sv.waveCleared();
+    }
+  });
+});

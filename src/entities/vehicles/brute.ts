@@ -20,6 +20,9 @@ export interface BruteVehicleParts {
   cleatSpan: number;
   /** All cleats as one InstancedMesh (matrices follow cleatZ; written by Plow.setCleats). */
   cleatMesh: THREE.InstancedMesh;
+  /** The track units (belts, sprockets, idlers, road wheels, cleats) as one group under the body, at identity: the
+   *  Plow's suspension keeps it on the ground (a shear: the bottom run planted, the top run under the fenders). */
+  tracks: THREE.Group;
   /** Pose the mech for this frame (no allocation): `punchL` / `punchR` arm extension 0..1, `saw` 0..1 saw-charge
    *  heat (spin + halo), `twist` torso yaw (rad, leans into the punching side). Called by the BRUTUS kit. */
   pose(dt: number, punchL: number, punchR: number, saw: number, twist: number): void;
@@ -139,22 +142,27 @@ export function buildBruteVehicle({ mats, chassis }: VehicleBuildIn): VehicleBui
   /* ================================================================ TRACK UNITS ================================= */
   add(chassis, dark, 0, 0.62, 0.05);
   // (Reshape: one open belt loop with round side edges; round-edged fenders that curl down over the sprocket.)
+  // The track units (belts, sprockets, idlers, road wheels, cleats) sit in their own group: the Plow keeps it planted
+  // on the ground while the hull rides its suspension over it (fenders and skirts stay on the hull).
+  const tracks = new THREE.Group();
+  tracks.name = 'bruteTracks';
+  bp.add(tracks);
   const beltGeo = beltLoop('bruteBelt', SPROCKET_Z, IDLER_Z, LOOP_Y, LOOP_R, LOOP_R - LOOP_IN, BELT_W, 0.035, 10);
   for (const sx of [-1, 1]) {
     const x = sx * TRACK_X;
     const ox = x + sx * 0.33; // outer face
     // Belt: one loop round the drive sprocket and the idler.
-    add(beltGeo, trackMat, x, 0, 0);
+    add(beltGeo, trackMat, x, 0, 0, tracks);
     // Drive sprocket (rear) with an accent hub; plain front idler.
-    add(turnedX('bruteSprocket', [[0, -0.28], [0.22, -0.28], [0.3, -0.27], [0.33, -0.24], [0.33, 0.24], [0.3, 0.27], [0.22, 0.28], [0, 0.28]], 16), ironMat, x, LOOP_Y, SPROCKET_Z);
-    cyl(0.15, 0.15, 0.06, 10, hub, ox - sx * 0.02, LOOP_Y, SPROCKET_Z, 'x', bp, false);
-    add(turnedX('bruteIdler', [[0, -0.27], [0.22, -0.27], [0.29, -0.26], [0.31, -0.23], [0.31, 0.23], [0.29, 0.26], [0.22, 0.27], [0, 0.27]], 16), ironMat, x, LOOP_Y, IDLER_Z);
-    cyl(0.14, 0.14, BELT_W + 0.02, 10, steelMat, x, LOOP_Y, IDLER_Z, 'x', bp, false);
+    add(turnedX('bruteSprocket', [[0, -0.28], [0.22, -0.28], [0.3, -0.27], [0.33, -0.24], [0.33, 0.24], [0.3, 0.27], [0.22, 0.28], [0, 0.28]], 16), ironMat, x, LOOP_Y, SPROCKET_Z, tracks);
+    cyl(0.15, 0.15, 0.06, 10, hub, ox - sx * 0.02, LOOP_Y, SPROCKET_Z, 'x', tracks, false);
+    add(turnedX('bruteIdler', [[0, -0.27], [0.22, -0.27], [0.29, -0.26], [0.31, -0.23], [0.31, 0.23], [0.29, 0.26], [0.22, 0.27], [0, 0.27]], 16), ironMat, x, LOOP_Y, IDLER_Z, tracks);
+    cyl(0.14, 0.14, BELT_W + 0.02, 10, steelMat, x, LOOP_Y, IDLER_Z, 'x', tracks, false);
     // Road wheels: five twin-disc bogie wheels on a frame beam (mostly hidden by the skirt).
-    box(0.12, 0.2, IDLER_Z - SPROCKET_Z - 0.4, frameMat, x, 0.42, 0.1, 0, 0, 0, bp, false);
+    box(0.12, 0.2, IDLER_Z - SPROCKET_Z - 0.4, frameMat, x, 0.42, 0.1, 0, 0, 0, tracks, false);
     for (let i = 0; i < 5; i++) {
       const z = -0.9 + i * 0.5;
-      for (const dx of [-0.17, 0.17]) cyl(0.2, 0.2, 0.13, 12, ironMat, x + dx, 0.335, z, 'x');
+      for (const dx of [-0.17, 0.17]) cyl(0.2, 0.2, 0.13, 12, ironMat, x + dx, 0.335, z, 'x', tracks);
     }
     // Track guard (fender): one long body-paint plate over the rear / middle of the track (top 1.06), bent iron
     // lip at the front. The front third of the track runs open under the buzzsaw.
@@ -178,7 +186,7 @@ export function buildBruteVehicle({ mats, chassis }: VehicleBuildIn): VehicleBui
   for (const x of [-TRACK_X, TRACK_X]) {
     for (let i = 0; i < CLEATS_PER_RUN; i++) {
       for (const top of [true, false]) {
-        const c = add(cleatGeo, ironMat, x, top ? TRACK_H : 0.04, 0, bp, false);
+        const c = add(cleatGeo, ironMat, x, top ? TRACK_H : 0.04, 0, tracks, false);
         c.position.z = cleatZ(i, top, 0, cleatSpan);
         cleats.push({ mesh: c, top, i });
       }
@@ -394,10 +402,12 @@ export function buildBruteVehicle({ mats, chassis }: VehicleBuildIn): VehicleBui
   cleatMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   cleatMesh.frustumCulled = false;
   for (const c of cleats) c.mesh.removeFromParent();
-  const moving = [...arms.map((a) => a.shoulder), ...saws.map((s) => s.group)];
+  const moving = [...arms.map((a) => a.shoulder), ...saws.map((s) => s.group), tracks];
+  mergeStatic(tracks);
+  tracks.add(...makeShadowProxy(tracks, tracks));
   mergeStatic(bp, { keep: moving });
   bp.add(...makeShadowProxy(bp, bp, { keep: moving }));
-  bp.add(cleatMesh);
+  tracks.add(cleatMesh);
 
   let sawAngle = 0;
   const pose = (dt: number, punchL: number, punchR: number, saw: number, twist: number) => {
@@ -423,5 +433,5 @@ export function buildBruteVehicle({ mats, chassis }: VehicleBuildIn): VehicleBui
     }
   };
 
-  return { group: bp, parts: { cleats, cleatSpan, cleatMesh, pose } };
+  return { group: bp, parts: { cleats, cleatSpan, cleatMesh, tracks, pose } };
 }

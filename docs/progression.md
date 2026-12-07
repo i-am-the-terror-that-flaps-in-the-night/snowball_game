@@ -3,6 +3,37 @@
 Coins from every mode go to the Garage (core upgrades, your plow's line, gear), the Paint Shop, and Survival pit
 stop repairs.
 
+## Staged unlocks (onboarding)
+
+A new save is one plow, one mode and three verbs (drive, plow a ball, slam). Everything else opens as you clear the
+campaign, so each new system arrives as a reward instead of a wall of choices on the first screen. Only the UI is
+gated: nothing is ever taken away from a save. The rules are in `src/ui/unlocks.ts`.
+
+| Cleared | Opens |
+|---|---|
+| Nothing yet | The Classic Plow; Fight and Tutorial on the menu |
+| Arena 1 (Coldboot Glacier) | BRUTUS; Brawl, Survival, Daily and the Paint Shop; the Gear tab |
+| Arena 2 (Inferno Quarry) | ISOTOPE; the online Duel; Focus |
+| Arena 3 (Rust Basin) | VOLT-9 |
+| Arena 4 (The Thermal Divide) | ARSENAL |
+| Arena 5 (Golden Tower Plaza) | PHANTOM |
+
+- **Plows** open simplest kit first (`PLOW_ORDER`); PHANTOM, the plow with no snowball, comes last. The Garage lists
+  them in that order. A locked plow is a dark silhouette with the arena that opens it, and clicking it only says so.
+  A plow you have driven, upgraded or set a Survival record with is never locked.
+- **Menu tiles** for locked modes stay visible, dimmed, with the arena that opens them. A Duel join link from a friend
+  still works on a new save; only the menu tile is gated. The duel garage always offers every plow.
+- **The reveal:** the results screen of the first clear names the new plow (with a DRIVE IT button that switches to it)
+  and the modes that just opened. A first clear happens once per save, so it shows once (again after RESET SAVE).
+- **Teaching each plow:** its Garage tab opens with a one-line pitch and one plain-words line per key (`PlowDef.pitch`,
+  `PlowDef.kit`); the full numbers are folded under MORE. The first runs with a new plow teach its kit through field
+  tips (`src/ui/fieldTips.ts`): the SPACE attack a few seconds in, E when bots crowd you, F when it is charged with a
+  bot near, the ultimate the first time its meter fills. Each tip shows once per browser.
+- **Old saves:** a save from before the staged roster that had already played (any kill, coin, brawl or clear) loads
+  with `rosterOpen` and keeps every plow and mode. A save made since then is stamped `roster: 1` and stays staged.
+  Probes that need everything open set `progression.data.rosterOpen = true` (`?debug` opens every arena, and so every
+  plow).
+
 ## Garage
 
 The Garage has three tabs, each with a badge counting what you can afford; switch with Q / E or LB / RB.
@@ -136,6 +167,8 @@ There's no loot in the Tutorial or the Duel. Tables live in `src/config/loot.ts`
   isn't a brass section).
 
 ## Old saves
+
+Saves from before the staged roster keep every plow and mode if they had played (see Staged unlocks above).
 
 Focus levels are new save keys: older saves read them as 0 (no Focus, nothing changes).
 

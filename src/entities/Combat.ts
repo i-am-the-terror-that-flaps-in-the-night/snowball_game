@@ -6,7 +6,7 @@ import { knockScale } from '../config/plows';
 import { ctxPilot, type PilotBinding } from './pilot';
 import { NP } from '../net/protocol';
 import { NET_LATCH, Reach, Threat, _fwd, _p, _q, _tip, bodyBand, heightOk, waveHits, BLAST_BAND, type AbilityDesc, type CastOrigin, type CombatHost, type VehicleKit } from './combat/shared';
-import { ULT_KILL, ULT_KILL_BOSS, Ultimates, ultMeter } from './combat/ultimates';
+import { BOSS_ULT_FEED, ULT_KILL, ULT_KILL_BOSS, Ultimates, ultMeter } from './combat/ultimates';
 import { BURN_VULN, ClassicKit, FIRESTORM_CHARGE } from './combat/classic';
 import { VoltKit } from './combat/volt';
 import { BruteKit, ironHide } from './combat/brute';
@@ -104,12 +104,15 @@ export class Combat implements CombatAPI {
   prewarm(): void {
     this.arsenal.prewarm();
     this.revenant.prewarm();
+    this.classic.prewarm();
     this.volt.prewarm();
+    this.brute.prewarm();
+    this.isotope.prewarm();
   }
 
   /** Visible off-scene stand-ins of hidden kit effects for every warm-up (Game.warmExtras). */
   warmMeshes(): THREE.Object3D[] {
-    return this.revenant.warmMeshes();
+    return [...this.revenant.warmMeshes(), ...this.volt.warmMeshes(), ...this.classic.warmMeshes(), ...this.brute.warmMeshes(), ...this.isotope.warmMeshes()];
   }
 
   /** Shader warm-up: the Inferno light as if burning (see FlameCone.flipLightForWarmup); returns the undo. */
@@ -692,6 +695,13 @@ export class Combat implements CombatAPI {
       if (dealt > 0 && !fed) {
         if (st.plowKind === 'classic') this.classic.feedFire(dealt);
         else if (st.plowKind === 'isotope') this.critCharge = Math.min(1, this.critCharge + dealt / ultMeter(this.b, NUKE_CHARGE_DMG));
+      }
+      // Boss fights: the slow-charging meters get a bonus on boss damage (BOSS_ULT_FEED).
+      const bossFeed = target?.isBoss && dealt > 0 ? BOSS_ULT_FEED[st.plowKind] ?? 1 : 1;
+      if (bossFeed > 1) {
+        const extra = dealt * (bossFeed - 1);
+        if (st.plowKind === 'isotope') this.critCharge = Math.min(1, this.critCharge + extra / ultMeter(this.b, NUKE_CHARGE_DMG));
+        else this.ult.feed(extra);
       }
       if (killed && !block) {
         // (x Weapon Focus's charge rate, like the damage feed through ultMeter)

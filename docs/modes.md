@@ -225,6 +225,23 @@ break up the mix about twice per boss cycle and pay extra, and the between-wave 
 plow (the results screen lists every plow's record, the menu tile shows the selected plow's). Boss waves can drop gear,
 with the chance rising the deeper you go.
 
+**Scaling** (`src/survival/SurvivalManager.ts`):
+
+| | Now | Before the toughness pass |
+|---|---|---|
+| Bot HP per wave | (1 + 0.1 (w − 1)) × 1.03^(w − 1): ×2.5 at wave 10, ×5.1 at 20, ×9.2 at 30 | × 1.02^(w − 1): ×2.3 / ×4.2 / ×6.9 |
+| Bot damage per wave | +6% a wave (×2.2 at wave 21) | +5% |
+| Spawn budget | 4 + 2.5 w (bot cap 24, a Tether Twin pair counts 2) | 3 + 2.2 w (a twin pair counted 1, so late waves could pass the cap) |
+| Spawn pacing | max(0.45, 2.4 − 0.09 w) s | max(0.55, 2.4 − 0.08 w) |
+| Repair after a wave | 35% of the Repair Kit's repair | 50% |
+| Milestone repair | 30% of max HP | 40% |
+| Pit-stop Full Repair | 40 + 15 × wave coins | 30 + 12 × wave |
+
+**Garage scaling**: like Hard mode, Survival scales to the garage you bring. The pilot's power (the mean level of the
+core four upgrades and the plow's own line, at the start of the run, so pit-stop buys are never cancelled out) above
+3 adds +10% bot HP and +4% bot damage per level, up to 10 levels (×2 HP, ×1.4 damage). A fresh pilot sees none of it;
+the run opens with a "Big garage" toast saying how much applies.
+
 **Wave modifiers**: from wave 7, every 3rd wave (never a boss or milestone wave) rolls one announced twist, shown
 with a banner at the countdown, previewed at the pit stop and tagged on the HUD while it lasts. They can ride on a
 special wave unless the pair would double up.
@@ -244,7 +261,7 @@ The coin multiplier covers kill coins and the wave bonus. The pick rotates throu
 **Milestones** (every 10th wave): a campaign boss at 45% HP (FROSTBYTE, BULLDOZA or THE GRINDER, never a copy of the
 wave's own boss) rolls in 8 s after the wave's lineup; twin-boss waves skip it (two boss bars). The pit stop names the
 coming mini-boss. Clearing a milestone
-pays 150 + 15 × wave coins, repairs 40% of max HP, always drops gear (better odds than a boss wave) and gives an 8 s
+pays 150 + 15 × wave coins, repairs 30% of max HP, always drops gear (better odds than a boss wave) and gives an 8 s
 breather into the next wave.
 
 **Daily run** (📅 DAILY, unlocked with Survival): one seeded Survival run per day, with the same wave lineup for

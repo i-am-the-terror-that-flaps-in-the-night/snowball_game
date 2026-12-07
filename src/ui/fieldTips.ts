@@ -1,6 +1,6 @@
 import type { EnemyHandle, GameContext } from '../core/types';
 import { keyLabel, type Action } from '../core/input';
-import { PLOWS } from '../config/plows';
+import { PLOWS, type PlowKind } from '../config/plows';
 import { F_INFO } from './Tutorial';
 
 /* Just-in-time tips (onboarding): the quick first tutorial only teaches drive / plow / slam; everything else is taught
@@ -9,12 +9,23 @@ import { F_INFO } from './Tutorial';
  *   near), the ball shield (first blocked hit), air slam (first time airborne), the Garage (first round cleared).
  * Each tip shows once per browser (localStorage, like the tutorial flag; RESET SAVE does not replay them); the full
  * tutorial marks them all seen. At most one tip every TIP_GAP seconds. Campaign / Survival only (not the tutorial,
- * Brawl or the Duel). */
+ * Brawl or the Duel).
+ *
+ * Every other plow teaches its own kit the same way the first time it is driven (the staged roster opens them one by
+ * one, ui/unlocks.ts): its SPACE attack a few seconds in, its E when bots crowd you, its F when it is charged with a
+ * bot near, and its ultimate the first time the meter fills (PlowDef.kit lines). Keyed per plow ('brute:space', ...),
+ * so the full tutorial (the Classic's kit) doesn't mark them seen. */
 
 const KEY = 'snowplow-showdown-tips';
 const TIP_GAP = 14;
-export type TipId = 'dash' | 'whirl' | 'special' | 'shield' | 'air' | 'garage';
-const ALL: TipId[] = ['dash', 'whirl', 'special', 'shield', 'air', 'garage'];
+type BaseTip = 'dash' | 'whirl' | 'special' | 'shield' | 'air' | 'garage';
+/** A plow's own kit tip (not the Classic: its kit is the base tips). */
+type KitSlot = 'space' | 'e' | 'f' | 'ult';
+export type TipId = BaseTip | `${Exclude<PlowKind, 'classic'>}:${KitSlot}`;
+const ALL: BaseTip[] = ['dash', 'whirl', 'special', 'shield', 'air', 'garage'];
+const KIT_SLOTS: readonly KitSlot[] = ['space', 'e', 'f', 'ult'];
+/** Seconds into a run before a new plow's SPACE tip. */
+const KIT_SPACE_AT = 3;
 
 function load(): Set<string> {
   try {
@@ -52,7 +63,20 @@ export class FieldTips {
   }
 
   get allSeen(): boolean {
-    return ALL.every((t) => this.seen.has(t));
+    return ALL.every((t) => this.seen.has(t)) && this.kitSeen();
+  }
+
+  /** The driven plow's kit tip id for `slot` (null on the Classic, whose kit is the base tips). */
+  private kitId(slot: KitSlot): TipId | null {
+    const k = this.ctx.stats.plowKind;
+    return k === 'classic' || !PLOWS[k] ? null : (`${k}:${slot}` as TipId);
+  }
+
+  private kitSeen(): boolean {
+    return KIT_SLOTS.every((s) => {
+      const id = this.kitId(s);
+      return !id || this.seen.has(id);
+    });
   }
 
   /** A new run started. */
@@ -74,10 +98,17 @@ export class FieldTips {
     this.gap -= dt;
     const plow = ctx.plow;
     if (!plow || plow.dead) return;
+    // A new plow's kit comes first (its SPACE attack is how it fights at all).
+    const kSpace = this.kitId('space');
+    if (kSpace && this.runT > KIT_SPACE_AT) this.want(kSpace);
     if (this.runT > 8 && Math.abs(plow.speed) > 4) this.want('dash');
-    if (!this.seen.has('whirl') && ctx.enemies.query(plow.position.x, plow.position.z, 9, this.near).filter((e) => e.alive).length >= 2) this.want('whirl');
+    const eId = this.kitId('e') ?? 'whirl';
+    if (!this.seen.has(eId) && ctx.enemies.query(plow.position.x, plow.position.z, 9, this.near).filter((e) => e.alive).length >= 2) this.want(eId);
     const f = ctx.combat.flameReady;
-    if (f >= 1 && !this.seen.has('special') && ctx.enemies.query(plow.position.x, plow.position.z, 16, this.near).length > 0) this.want('special');
+    const fId = this.kitId('f') ?? 'special';
+    if (f >= 1 && !this.seen.has(fId) && ctx.enemies.query(plow.position.x, plow.position.z, 16, this.near).length > 0) this.want(fId);
+    const uId = this.kitId('ult');
+    if (uId && !this.seen.has(uId) && ctx.combat.critMass >= 1) this.want(uId);
     if (this.gap > 0 || this.queued.length === 0) return;
     const id = this.queued.shift()!;
     if (this.seen.has(id)) return;
@@ -113,8 +144,17 @@ export class FieldTips {
       case 'garage':
         text = 'TIP · Spend your coins: every upgrade makes the next round easier.';
         break;
+      default: {
+        // A plow's kit tip: 'brute:space' -> "BRUTUS · SPACE (hold): WRECKING FIST, ...".
+        const [kind, slot] = id.split(':') as [PlowKind, KitSlot];
+        const def = PLOWS[kind];
+        if (!def) break;
+        const key = slot === 'space' ? this.key('slam') : slot === 'e' ? this.key('whirl') : this.key('ability');
+        const hold = def.kit[slot].startsWith('hold:');
+        text = `${def.icon} ${def.name} · ${key}${hold ? ' (hold):' : ':'} ${hold ? def.kit[slot].slice(5).trim() : def.kit[slot]}`;
+      }
     }
-    ctx.ui.toast(text, 'radio');
+    if (text) ctx.ui.toast(text, 'radio');
     this.seen.add(id);
     this.gap = TIP_GAP;
     try {

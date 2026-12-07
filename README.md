@@ -54,4 +54,5 @@ bound). In menus the gamepad d-pad / stick moves, A selects and B goes back.
 - [docs/development.md](docs/development.md): project layout, tests, headless probes, the balance harness
 - [docs/balance.md](docs/balance.md): balance numbers and the reasoning behind them
 - [docs/comedy.md](docs/comedy.md): boss heckles, bot emotes, cowards, Ω's slide deck, the wreck report
+- [docs/camera-style.md](docs/camera-style.md): rush camera, speed lines, banking, hit colour split, slow-mo focus + letterbox
 - [docs/history.md](docs/history.md): how the game got here, from the snowball-cannon base defense to today

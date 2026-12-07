@@ -36,7 +36,7 @@ const _r = new THREE.Vector3();
  *   passive SCRAP MAGNET wreck scrap orbits the vehicle as blades. */
 
 /** Every ARSENAL weapon hits bots this many times harder outside the Duel (the vehicle's duel balance is unchanged). */
-export const PVE_MULT = 1.4;
+export const PVE_MULT = 1.25;
 /** SCRAP MAGNET (passive): field tick (s); wrecks within SCRAP_PULL m shed a shard that flies in over SCRAP_FLY s and
  *  orbits SCRAP_ORBIT m out (SCRAP_SPIN rad/s) for SCRAP_LIFE s; a shard hits bots within SCRAP_HIT_R m of it, each
  *  bot at most every SCRAP_HIT_CD s. SCRAP_POOL = the most shards any level holds (FX.scrapMax cap). */
@@ -895,6 +895,8 @@ export class ArsenalKit extends Kit implements UltScript, VehicleKit {
     this.tickBurst(dt);
     this.tickSingFx(dt);
     this.shock.update(dt);
+    // The Mag Repulsor's wave wall (it outlives the 0.3 s cast, so it ages here, every frame, not in updateLaser).
+    this.arcs.update(dt);
     this.horizon.streaks.update(dt);
     if (st.missileDamage <= 0 || !plow || plow.dead) return;
     if (this.missileCharge < 1) this.missileCharge = Math.min(1, this.missileCharge + (st.missileCooldown > 0 ? dt / st.missileCooldown : 1));
@@ -906,6 +908,7 @@ export class ArsenalKit extends Kit implements UltScript, VehicleKit {
     }
     this.missileCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.startBurst();
   }
 

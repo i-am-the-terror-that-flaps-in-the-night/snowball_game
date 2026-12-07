@@ -1,5 +1,5 @@
 import './fonts.css';
-import { announceOnce, freshGarage, garageUnlocks } from './unlocks';
+import { PLOW_ORDER, announceOnce, freshGarage, garageUnlocks, modeLockText, modeUnlocks, plowLockText, plowUnlocked, type ModeUnlocks } from './unlocks';
 import './ui.css';
 import './brawl.css';
 import { TIPS } from '../config/comedy';
@@ -62,6 +62,10 @@ export class UI implements UIAPI {
   private settings!: SettingsMenu;
   private controlLists: HTMLElement[] = [];
   private survivalBtn!: HTMLButtonElement;
+  /** Staged modes (ui/unlocks.ts modeUnlocks): Brawl and the Paint Shop after the first arena, the Duel after the second. */
+  private brawlBtn!: HTMLButtonElement;
+  private duelBtn!: HTMLButtonElement;
+  private paintBtn!: HTMLButtonElement;
   private dailyBtn!: HTMLButtonElement;
   private hubCat: HubCat = 'play';
   private hubTabs = new Map<HubCat, HTMLButtonElement>();
@@ -86,6 +90,8 @@ export class UI implements UIAPI {
   /** Starter-plow picker (Garage only). */
   private plowPick!: HTMLElement;
   private plowCards = new Map<PlowKind, HTMLElement>();
+  /** Each plow card's tagline line (a locked card shows what opens it there). */
+  private plowTags = new Map<PlowKind, HTMLElement>();
   private shopBack!: HTMLButtonElement;
   private shopStart!: HTMLButtonElement;
   private shopHint!: HTMLElement;
@@ -290,6 +296,10 @@ export class UI implements UIAPI {
     const sbText = sb > 0 ? `Best wave ${sb}${pb > 0 ? ` · ${PLOWS[p.data.plow].icon} ${pb}` : ''}` : 'Endless waves';
     this.setTile(this.survivalBtn, unlocked ? sbText : `Locked · beat ${ZONES[0].name}`, !unlocked);
     this.setTile(this.dailyBtn, unlocked ? dailySubLabel(p) : `Locked · beat ${ZONES[0].name}`, !unlocked);
+    const mu = modeUnlocks(p);
+    this.setTile(this.brawlBtn, mu.brawl ? 'Free-for-all vs rival plows' : modeLockText('brawl'), !mu.brawl);
+    this.setTile(this.duelBtn, mu.duel ? 'Online 1v1 with a friend' : modeLockText('duel'), !mu.duel);
+    this.setTile(this.paintBtn, mu.paint ? 'Colours · decals · trails' : modeLockText('paint'), !mu.paint);
     const board = this.hubBoard;
     const set = (k: string, v: string) => { const e = board.get(k); if (e) e.innerHTML = v; };
     set('arenas', `${cleared}<small>/${ZONES.length}</small>`);
@@ -425,16 +435,21 @@ export class UI implements UIAPI {
     const lockMsg = (what: string) => this.toast(`Beat ${ZONES[0].name} to unlock ${what}`, 'bad');
     // PLAY
     this.tile('play', 'fight', 'Fight', 'Six arenas · bosses · stars', () => this.showZoneSelect(), 'hero').dataset.primary = '1';
-    this.tile('play', 'brawl', 'Brawl', 'Free-for-all vs rival plows', () => this.showBrawlLobby(), 'hot', 'New');
+    // Staged modes: a locked tile says what opens it (ui/unlocks.ts).
+    const gate = (what: keyof ModeUnlocks, name: string, go: () => void) => () => {
+      if (modeUnlocks(this.ctx.progression)[what]) return go();
+      this.toast(`${modeLockText(what).replace('Locked · clear', 'Clear')} to unlock ${name}`, 'bad');
+    };
+    this.brawlBtn = this.tile('play', 'brawl', 'Brawl', 'Free-for-all vs rival plows', gate('brawl', 'Brawl', () => this.showBrawlLobby()), 'hot', 'New');
     this.survivalBtn = this.tile('play', 'survival', 'Survival', '', () =>
       locked() ? lockMsg('Survival') : this.handlers.onStartSurvival?.());
     this.dailyBtn = this.tile('play', 'daily', 'Daily', '', () =>
       locked() ? lockMsg('the Daily run') : this.handlers.onStartDaily?.());
-    this.tile('play', 'duel', 'Duel', 'Online 1v1 with a friend', () => this.handlers.onOpenDuel?.(), 'hot ss-duel-menu');
+    this.duelBtn = this.tile('play', 'duel', 'Duel', 'Online 1v1 with a friend', gate('duel', 'the online Duel', () => this.handlers.onOpenDuel?.()), 'hot ss-duel-menu');
     this.tile('play', 'tutorial', 'Tutorial', 'Learn the controls', () => this.handlers.onStartTutorial?.());
     // BUILD
     this.tile('build', 'garage', 'Garage', 'Plows · upgrades · gear', () => this.openGarage('menu'), 'hero').dataset.primary = '1';
-    this.tile('build', 'paint', 'Paint Shop', 'Colours · decals · trails', () => this.styleShop.open(), 'tall', undefined, null);
+    this.paintBtn = this.tile('build', 'paint', 'Paint Shop', 'Colours · decals · trails', gate('paint', 'the Paint Shop', () => this.styleShop.open()), 'tall', undefined, null);
     // RECORD
     this.tile('record', 'trophy', 'Trophies', 'Achievements', () => this.trophies.open(), 'tall', undefined, null).dataset.primary = '1';
     this.tile('record', 'story', 'Story', 'Chapters · bosses · plows', () => this.story.open(), 'tall', undefined, null);
@@ -555,16 +570,24 @@ export class UI implements UIAPI {
     this.shopCoins = this.coinPill(head, 'ss-shop-coins');
     this.shopPreview = el('div', 'ss-round-preview', undefined, panel);
     this.plowPick = el('div', 'ss-plow-pick', undefined, panel);
-    for (const def of Object.values(PLOWS)) {
+    // Unlock order (ui/unlocks.ts PLOW_ORDER): the locks read left to right as the path ahead.
+    for (const def of PLOW_ORDER.map((k) => PLOWS[k])) {
       const card = el('button', `ss-plow-card ss-plow-${def.id}`, undefined, this.plowPick) as HTMLButtonElement;
       card.type = 'button';
       el('div', 'ss-plow-icon', def.icon, card);
       const info = el('div', 'ss-plow-info', undefined, card);
       el('div', 'ss-plow-name', def.name, info);
-      el('div', 'ss-plow-tag', def.tagline, info);
-      card.title = def.traits.join(' · ');
+      this.plowTags.set(def.id, el('div', 'ss-plow-tag', def.tagline, info));
+      card.title = def.pitch;
       el('span', '', ' DRIVING', el('div', 'ss-plow-sel', '✓', card));
       card.addEventListener('click', () => {
+        // Staged roster (ui/unlocks.ts): a locked plow says what opens it. The duel garage has every plow.
+        if (!this.duelWallet && !plowUnlocked(this.ctx.progression, def.id)) {
+          this.sfx('error');
+          restart(card, 'shake');
+          this.toast(`🔒 ${def.name}: ${plowLockText(def.id)} to unlock it.`, 'info');
+          return;
+        }
         this.ctx.progression.setPlow(def.id);
         this.ctx.stats = this.ctx.progression.computeStats();
         this.ctx.plow.applyStats(this.ctx.stats);
@@ -688,7 +711,14 @@ export class UI implements UIAPI {
     this.refreshRepair();
     garage.refreshGear(this.garageDeps());
     const plow = p.plow;
-    for (const [id, card] of this.plowCards) card.classList.toggle('on', id === plow);
+    for (const [id, card] of this.plowCards) {
+      card.classList.toggle('on', id === plow);
+      const locked = !this.duelWallet && !plowUnlocked(this.ctx.progression, id);
+      card.classList.toggle('locked', locked);
+      card.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      const tag = this.plowTags.get(id);
+      if (tag) tag.textContent = locked ? `🔒 ${plowLockText(id)}` : PLOWS[id].tagline;
+    }
     for (const c of this.cards) {
       const lvl = p.level(c.def.id);
       const maxed = p.isMaxed(c.def.id);
