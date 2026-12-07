@@ -152,7 +152,8 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       this.chargeTick = 0;
       this.fistStep = 0;
       plow.getForward(_fwd);
-      if (!this.puppet) plow.push(_fwd.x * CHARGE_SPEED, _fwd.z * CHARGE_SPEED);
+      if (!this.puppet) plow.push(_fwd.x * CHARGE_SPEED, _fwd.z * CHARGE_SPEED, false);
+      plow.bodyKick?.(false); // the charge squats the hull
       this.b.audio.play('dash', { pitch: 0.55, volume: 0.8 });
       this.b.audio.play('whirl', { pitch: 1.6, volume: 0.6 });
       this.shake(0.25);
@@ -163,7 +164,7 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
       // Hold the charge speed against the push decay (Plow: pushVel *= exp(-6.5 dt)).
       if (!this.puppet && this.chargeT > 0) {
         const k = CHARGE_SPEED * (1 - Math.exp(-6.5 * dt));
-        plow.push(_fwd.x * k, _fwd.z * k);
+        plow.push(_fwd.x * k, _fwd.z * k, false);
       }
       this.chargeTick -= dt;
       if (this.chargeTick <= 0) {
@@ -458,6 +459,7 @@ export class BruteKit extends Kit implements UltScript, VehicleKit {
     }
     this.poundCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     if (plow.airborne) {
       // Already flying (ramp / crest): no hop, dive straight down; the landing is a bigger crater (AirKit).
       this.airPound = true;

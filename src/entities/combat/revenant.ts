@@ -545,6 +545,7 @@ export class RevenantKit extends Kit implements VehicleKit, UltScript {
     }
     this.souls -= GRASP_COST;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.relicWorld(_q);
     ctx.fx.burst(_q, GRASP_BURST);
     ctx.fx.smoke(_q, GRASP_SMOKE);

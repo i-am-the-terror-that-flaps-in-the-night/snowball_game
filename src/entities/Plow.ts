@@ -307,6 +307,8 @@ export class Plow extends PlowMotion implements PlowAPI {
     if (hp < this.hp - 0.5) {
       this.flash = 1;
       this.jitter = Math.min(0.2, 0.08 + (this.hp - hp) * 0.004);
+      // The host's knockback (its push velocity in the snapshot) shoves the puppet's body too (visual only).
+      this.shoveBody(s[o + NP.pushX], s[o + NP.pushZ]);
     }
     this.hp = hp;
     this.heldVolume = s[o + NP.ball];
@@ -424,11 +426,14 @@ export class Plow extends PlowMotion implements PlowAPI {
     this.pushVel.z += (dirZ * v - this.pushVel.z) * k;
   }
 
-  push(vx: number, vz: number): void {
+  /** Knockback: add (vx, vz) m/s of push velocity. `shove` (default): the body leans along it too (suspension); a
+   *  self-propelled push (BRUTUS's Saw Charge) passes false. */
+  push(vx: number, vz: number, shove = true): void {
     // PHASED (REVENANT) ignores knockback and pulls.
     if (this._dead || this.phased) return;
     this.pushVel.x += vx;
     this.pushVel.z += vz;
+    if (shove) this.shoveBody(vx, vz);
   }
 
   reset(at?: { x: number; z: number; heading: number }): void {
@@ -520,6 +525,7 @@ export class Plow extends PlowMotion implements PlowAPI {
     this.spin.rotation.set(0, 0, 0);
     this.body.position.set(0, 0, 0);
     this.body.rotation.set(0, 0, 0);
+    this.resetSuspension();
     this.body.visible = true;
     this.paintMat.color.copy(this.paintBase);
     this.bedMat.color.copy(this.bedBase);

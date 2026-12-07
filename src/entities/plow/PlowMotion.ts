@@ -1,4 +1,6 @@
 import { PlowVisuals } from './PlowVisuals';
+import { kickScale } from './kick';
+import { suspensionTune } from './suspension';
 import * as THREE from 'three';
 import { ARENA, ballVolume } from '../../core/types';
 import { cooldown } from '../../config/upgrades';
@@ -457,6 +459,8 @@ export abstract class PlowMotion extends PlowVisuals {
     const k = Math.min(1, impact / 18);
     this.b.audio.play('land', { volume: 0.4 + 0.6 * k, pitch: 1.1 - 0.3 * k });
     this.squash = Math.max(this.squash, 0.35 + 0.65 * k);
+    // Suspension: compress hard on the touchdown speed, rebound once (plow/suspension.ts).
+    this.sus.land(suspensionTune(this.kind), impact, kickScale());
     this.shake(0.08 + 0.35 * k);
     _c.set(p.x, ground + 0.2, p.z);
     ctx.fx.burst(_c, { color: 0xffffff, count: 10 + Math.round(20 * k), speed: 3 + 5 * k, size: 0.28, gravity: 12, life: 0.7 });
@@ -719,6 +723,7 @@ export abstract class PlowMotion extends PlowVisuals {
       w.visible = this.kind !== 'brute' && this.kind !== 'arsenal';
     });
     this.wheelsOff = true;
+    this.resetSuspension();
     this.writeWheels();
     // Pop parts off as debris.
     const s = Math.sin(this.heading);

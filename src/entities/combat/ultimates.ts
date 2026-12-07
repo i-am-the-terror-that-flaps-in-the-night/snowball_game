@@ -106,6 +106,7 @@ export class Ultimates {
     const h = this.h;
     h.crit = 0;
     h.b.events.emit('ability', { nuke: true });
+    h.b.plow?.bodyKick?.(true); // the hull kicks (suspension)
     this.kind = kind;
     this.t = 0;
     this.x = plow.position.x;

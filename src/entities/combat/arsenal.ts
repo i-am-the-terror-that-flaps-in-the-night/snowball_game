@@ -906,6 +906,7 @@ export class ArsenalKit extends Kit implements UltScript, VehicleKit {
     }
     this.missileCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.startBurst();
   }
 

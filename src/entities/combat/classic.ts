@@ -334,6 +334,7 @@ export class ClassicKit extends Kit {
         this.flameCharge = 0;
         this.flameT = FLAME_SECONDS;
         this.b.events.emit('ability', { nuke: false });
+        this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
         this.flameIgniteT = 0;
         this.b.audio.play('dash', { pitch: 0.55, volume: 0.9 });
         this.b.audio.play('burst', { pitch: 0.6 });
@@ -518,6 +519,7 @@ export class ClassicKit extends Kit {
     const ctx = this.ctx;
     this.h.crit = 0;
     this.b.events.emit('ability', { nuke: true });
+    this.b.plow?.bodyKick?.(true); // the hull kicks (suspension)
     const x = plow.position.x;
     const z = plow.position.z;
     ctx.ui.toast(this.b.local ? '🔥 FIRESTORM!' : '🔥 INCOMING FIRESTORM!', 'big');

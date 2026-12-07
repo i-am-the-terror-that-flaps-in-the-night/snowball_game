@@ -7,6 +7,7 @@ import { makeShadowProxy, type ShadowProxy } from '../render/shadowProxy';
 import { Palette, paletteEligible } from '../render/palette';
 import { bakeGeometry, mergeBaked } from '../render/mergeStatic';
 import { chamferBox } from '../render/kit/shapes';
+import { SUSPENSION, scaledTune, wheelLift, type SuspensionTune } from '../entities/plow/suspension';
 
 /* Procedural rival snowplow vehicles for Brawl mode. All face local +Z, ground at y = 0.
  * Static parts of each kind are merged per material ONCE (cached); instances share those geometries and
@@ -489,6 +490,11 @@ export interface RivalRig {
   coilMat: THREE.MeshStandardMaterial | null;
   /** BRUTUS body: move the track cleats to `phase` (m travelled). No-op on other bodies. */
   setTrackPhase(phase: number): void;
+  /** Suspension tuning for this body (its plow kind's, on this rig's own footprint and size). */
+  tune: SuspensionTune;
+  /** The body's suspension pose this frame (heave, pitch, roll, 0..1 airborne): the next setWheelSpin tucks each
+   *  wheel up by what keeps it on the ground and counter-cambers it. */
+  setPose(h: number, p: number, r: number, air: number): void;
   dispose(): void;
 }
 
@@ -570,13 +576,41 @@ export function createRivalRig(kind: RivalKind, color: string, plow: PlowKind = 
     ws.mesh.customDepthMaterial = instancedDepthMaterial();
     body.add(ws.mesh);
   }
+  // Suspension footprint: the wheels' (or, on BRUTUS, the tracks') outer corners; the plow kind's tuning scaled to
+  // the rival's size.
+  let hw = 0.8;
+  let front = 1.2;
+  let rear = -1.2;
+  if (t.wheels.length) {
+    hw = Math.max(...t.wheels.map((w) => Math.abs(w.x)));
+    front = Math.max(...t.wheels.map((w) => w.z));
+    rear = Math.min(...t.wheels.map((w) => w.z));
+  } else if (pt && pt.cleats.length) {
+    hw = Math.max(...pt.cleats.map((c) => Math.abs(c.x)));
+    front = (pt.cleatSpan / 2) * PM_SCALE + PM_Z;
+    rear = (-pt.cleatSpan / 2) * PM_SCALE + PM_Z;
+  }
+  const tune = scaledTune(SUSPENSION[plow] ?? SUSPENSION.classic, hw, front, rear, PM_SCALE);
+  // The rival BRUTUS's tracks are part of its merged body: keep its travel small so the belts barely sink.
+  if (plow === 'brute') tune.travel = tune.maxSink = 0.07;
+  let poseH = 0;
+  let poseP = 0;
+  let poseR = 0;
+  let poseAir = 0;
+  const setPose = (h: number, p: number, r: number, air: number) => {
+    poseH = h;
+    poseP = p;
+    poseR = r;
+    poseAir = air;
+  };
   const setWheelSpin = (spin: number) => {
     for (const ws of wheelSets) {
       for (let i = 0; i < ws.specs.length; i++) {
         const w = ws.specs[i];
-        _e.set(spin / w.r, 0, 0);
+        _e.set(spin / w.r, 0, -poseR, 'ZYX');
         _q.setFromEuler(_e);
-        _p.set(w.x, w.y, w.z);
+        const lift = poseP === 0 && poseR === 0 && poseH === 0 && poseAir === 0 ? 0 : wheelLift(tune, poseH, poseP, poseR, w.x, w.z) * (1 - poseAir) - tune.droop * poseAir;
+        _p.set(w.x, w.y + lift, w.z);
         ws.mesh.setMatrixAt(i, _cm.compose(_p, _q, _s));
       }
       ws.mesh.instanceMatrix.needsUpdate = true;
@@ -624,6 +658,8 @@ export function createRivalRig(kind: RivalKind, color: string, plow: PlowKind = 
     coilTops,
     coilMat,
     setTrackPhase,
+    tune,
+    setPose,
     dispose() {
       paint.dispose();
       blade.dispose();
