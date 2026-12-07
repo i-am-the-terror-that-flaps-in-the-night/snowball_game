@@ -1,19 +1,34 @@
 import * as THREE from 'three';
 import type { EnemyHandle, PlowAPI } from '../../core/types';
-import { Focus, Kit, type AbilityDesc, type VehicleKit, Reach, WAVE_BAND, _p, _q, castOrigin, waveFloor, type CastOrigin, type CombatHost } from './shared';
+import { Focus, Kit, type AbilityDesc, type VehicleKit, Reach, WAVE_BAND, _p, _q, castOrigin, floorTop, waveFloor, type CastOrigin, type CombatHost } from './shared';
 import { GroundDisc } from './groundDisc';
 import { ultMeter } from './ultimates';
+import { IsotopeFx, craterMaterial, fxRand, isoClock, withFxRandom, setSludge, sludgeMaterial } from '../../fx/isotopeFx';
 
 /* Constant FX options for per-frame / per-hit paths (hoisted so they are not rebuilt per call; never mutated). */
-const UPDATE_PUDDLES_BURST = { color: 0x7dff4a, count: 1, speed: 0.8, size: 0.18, gravity: -3, life: 0.6 };
-const UPDATE_POOLS_BURST = { color: 0x7dff4a, count: 2, speed: 1, size: 0.22, gravity: -3, life: 0.7 };
+const UPDATE_PUDDLES_BURST = { color: 0x7dff4a, count: 1, speed: 0.8, size: 0.14, gravity: -3, life: 0.6 };
+const UPDATE_POOLS_BURST = { color: 0xb8ff6a, count: 1, speed: 1, size: 0.16, gravity: -3, life: 0.7 };
 const UPDATE_AURA_BURST = { color: 0x5dff3a, count: 1, speed: 0.6, size: 0.18, gravity: -2.5, life: 0.6 };
 const UPDATE_RADS_BURST = { color: 0xb8ff6a, count: 2, speed: 1.6, size: 0.12, gravity: -1.5, life: 0.55 };
 const UPDATE_RADS_BURST_2 = { color: 0x7dff4a, count: 1, speed: 0.8, size: 0.16, gravity: -3, life: 0.5 };
 /** The NUKE's green afterflashes: seconds after the blast, and their sparks. */
 const NUKE_PULSES = [0.16, 0.38, 0.62, 0.9, 1.22, 1.58, 2.0, 2.45, 2.95];
-const NUKE_PULSE_BURST = { color: 0x9dff5a, count: 14, speed: 12, size: 0.3, gravity: 1, life: 0.6 };
-const UPDATE_RADS_BURST_3 = { color: 0x9dff5a, count: 22, speed: 9, size: 0.26, gravity: 2, life: 0.55 };
+const NUKE_PULSE_BURST = { color: 0x9dff5a, count: 8, speed: 12, size: 0.26, gravity: 1, life: 0.6 };
+const UPDATE_RADS_BURST_3 = { color: 0x9dff5a, count: 16, speed: 9, size: 0.22, gravity: 2, life: 0.55 };
+/** RAD SPRAYER droplets off the stream (speed set per tick from the reach), and the splash where it comes down
+ *  (fx/isotopeFx.ts SprayJet draws the stream itself). */
+const SPRAY_DROPS = { color: 0xc8ff5a, count: 4, speed: 18, size: 0.11, length: 0.05, gravity: 7, life: 0.4, spread: 0.3 };
+const SPRAY_SPLASH_BURST = { color: 0x9dff5a, count: 3, speed: 2.6, size: 0.13, gravity: -6, life: 0.4 };
+/** Meltdown: hot sparks and globs of sludge flung out of the pop. */
+const MELT_SPARKS = { color: 0xeaff6a, count: 18, speed: 12, size: 0.16, gravity: -2, life: 0.55 };
+const MELT_GLOBS = { color: 0x5dff2a, count: 16, speed: 8, size: 0.26, gravity: -11, life: 0.9 };
+/** NUKE: debris sparks thrown out of the flash. */
+const NUKE_SPARKS = { color: 0xeaffc0, count: 26, speed: 24, size: 0.3, gravity: 5, life: 0.7 };
+/** Meltdown visual timing: the energy sphere pops (and its shockwave band leaves) this long after the cast. */
+const MELT_POP_S = 0.08;
+/** The NUKE crater: radius share of NUKE_RADIUS (inside the melted snow), heat decay (s). */
+const CRATER_FRAC = 0.62;
+const CRATER_COOL = 6;
 
 /** Knockback scratch: damage() copies it synchronously and never keeps it. Never written from Combat.hitPlow (the
  *  Duel victim path), so it stays valid across the nested victim hit. */
@@ -123,7 +138,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
   private dropT = 0;
   private trailTickT = 0;
   private trailDosed = new Set<number>();
-  private puddles: { disc: GroundDisc; mat: THREE.MeshBasicMaterial; x: number; z: number; r: number; t: number; life: number; from: CastOrigin }[] = [];
+  private puddles: { disc: GroundDisc; mat: THREE.ShaderMaterial; x: number; z: number; r: number; t: number; life: number; seed: number; from: CastOrigin }[] = [];
 
   /** SPACE (hold): every SPRAY_TICK s the nozzle on the hauler's nose hoses a glowing cone (SPRAY_COS half angle,
    *  sprayRange + Mega Hopper) that doses every bot in it: radiation damage, irradiated. The nearest takes full
@@ -144,13 +159,18 @@ export class IsotopeKit extends Kit implements VehicleKit {
     const floor = plow.surfaceY || 0;
     const range = sprayRange(st.maxBallRadius) + (st.sprayReach || 0);
     this.sprayN++;
-    // Nozzle jet: green streaks + a glowing mist down the cone.
+    // The stream itself is drawn by the SprayJet (updateFx); here droplets fly off it and it splashes down at the end.
     _p.set(px + _f.x * NOZZLE_Z, floor + NOZZLE_Y, pz + _f.z * NOZZLE_Z);
-    _d.set(_f.x, -0.08, _f.z);
-    ctx.fx.sparks(_p, _d, { color: 0x7dff4a, count: 7, speed: range * 2.4, spread: 0.32, size: 0.12, length: 0.06, gravity: 3, life: 0.36 });
-    {
-      _d.set(_f.x * range * 1.6, 0.6, _f.z * range * 1.6);
-      ctx.fx.smoke(_p, { count: 2, color: 0x5dff3a, additive: 0.6, size: 0.7, grow: 3.4, life: 0.45, speed: 1.2, up: 0, rise: 0.4, drag: 2.2, spread: 0.2, opacity: 0.55, dir: _d });
+    _d.set(_f.x, -0.12, _f.z);
+    SPRAY_DROPS.speed = range * 2.2;
+    ctx.fx.sparks(_p, _d, SPRAY_DROPS);
+    if (this.sprayN % 2 === 0) {
+      const a = (fxRand() - 0.5) * 0.9;
+      const dd = range * (0.55 + fxRand() * 0.35);
+      const sx = px + (_f.x * Math.cos(a) - _f.z * Math.sin(a)) * dd;
+      const sz = pz + (_f.z * Math.cos(a) + _f.x * Math.sin(a)) * dd;
+      _q.set(sx, floorTop(ctx.terrain, this.fxSnow, plow.position.y, sx, sz) + 0.2, sz);
+      ctx.fx.burst(_q, SPRAY_SPLASH_BURST);
     }
     if (this.sprayN % 3 === 0) this.b.audio.play('whirlTick', { volume: 0.22, pitch: 0.55 + Math.random() * 0.1 });
     const cone = st.avalancheCore ? SPRAY_COS_WIDE : SPRAY_COS;
@@ -201,7 +221,9 @@ export class IsotopeKit extends Kit implements VehicleKit {
       this.trailT = TRAIL_SECONDS;
       this.dropT = 0;
       _q.set(plow.position.x, (plow.surfaceY || 0) + 1.2, plow.position.z);
-      this.ctx.fx.smoke(_q, { count: 8, color: 0x7dff4a, additive: 0.5, size: 0.6, grow: 2.5, life: 0.7, speed: 3, up: 2, rise: 0.6, drag: 2, spread: 0.6, opacity: 0.6 });
+      this.ctx.fx.smoke(_q, { count: 6, color: 0x7dff4a, additive: 0.4, size: 0.6, grow: 2.5, life: 0.7, speed: 3, up: 2, rise: 0.6, drag: 2, spread: 0.6, opacity: 0.6 });
+      // The reactor vents: a small toxic band round the hauler.
+      this.vis.set.waves.spawn(plow.position.x, this.waveY(plow.position.x, plow.position.z, 3.2, plow.surfaceY || 0), plow.position.z, 0.8, 3.2, 0.4, 0.5, 0.9, 0.8);
       this.b.audio.play('burst', { volume: 0.5, pitch: 0.6 });
       this.b.audio.play('steal', { volume: 0.4, pitch: 0.7 });
     }
@@ -215,7 +237,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
         const z = plow.position.z - _f.z * 1.9;
         this.layPuddle(x, z, trailRadius(this.b.stats.poolRadius), castOrigin(plow, this.trailFrom));
         _q.set(x, (plow.surfaceY || 0) + 0.5, z);
-        this.ctx.fx.burst(_q, { color: 0x7dff4a, count: 3, speed: 1.5, size: 0.2, gravity: -2, life: 0.5 });
+        this.ctx.fx.burst(_q, { color: 0x5dff2a, count: 2, speed: 1.5, size: 0.18, gravity: -6, life: 0.4 });
       }
     }
     this.updatePuddles(dt);
@@ -231,6 +253,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
     pd.z = z;
     pd.r = r;
     pd.t = pd.life = puddleLife(this.b.stats.collectRate);
+    pd.seed = fxRand() * 40;
     pd.from.y = from.y;
     pd.from.deck = from.deck;
     pd.disc.place(this.ctx.terrain, x, z, r, from.y, from.deck, 0.05, this.b.snow);
@@ -256,11 +279,12 @@ export class IsotopeKit extends Kit implements VehicleKit {
         pd.disc.hide();
         continue;
       }
-      pd.mat.opacity = (0.62 + 0.12 * Math.sin(ctx.time * 7 + pd.x)) * Math.min(1, pd.t / 0.6, (pd.life - pd.t) / 0.15 + 0.3);
+      setSludge(pd.mat, 0.9 * Math.min(1, pd.t / 0.6, (pd.life - pd.t) / 0.1 + 0.4), pd.r, pd.seed, pd.life - pd.t);
       if (!tick) continue;
       if (Math.random() < 0.4) {
         _q.set(pd.x + (Math.random() - 0.5) * pd.r, pd.from.y + 0.25, pd.z + (Math.random() - 0.5) * pd.r);
-        ctx.fx.burst(_q, UPDATE_PUDDLES_BURST);
+        // Fewer motes now the sludge bubbles itself (fxRand: the game's random stream stays as it was).
+        if (fxRand() < 0.4) ctx.fx.burst(_q, UPDATE_PUDDLES_BURST);
       }
       const hits = this.b.enemies.query(pd.x, pd.z, pd.r, this.buf);
       for (let i = 0; i < hits.length; i++) {
@@ -276,7 +300,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
   meltCharge = 1;
   /** Fallout pools (pooled glowing discs draped over the floor). `from`: the floor the pool was cast on; the pool only
    *  doses bots standing on that floor (not one flying over it or on a deck above), whatever the plow does since. */
-  private pools: { disc: GroundDisc; mat: THREE.MeshBasicMaterial; x: number; z: number; r: number; t: number; life: number; tickT: number; from: CastOrigin; ult: boolean }[] = [];
+  private pools: { disc: GroundDisc; mat: THREE.ShaderMaterial; x: number; z: number; r: number; t: number; life: number; tickT: number; seed: number; from: CastOrigin; ult: boolean }[] = [];
   /** Irradiated bots -> seconds of radiation left. */
   readonly rads = new Map<EnemyHandle, number>();
   /** RAD DOSE still soaking in, per bot (raw damage, before damage mult / vulnerability). */
@@ -301,14 +325,104 @@ export class IsotopeKit extends Kit implements VehicleKit {
 
   constructor(h: CombatHost) {
     super(h);
+    // Fallout pools and trail puddles: bubbling sludge decals (fx/isotopeFx.ts), normal-blended with a dark crust so
+    // they read on white snow (an additive glow vanishes there); one shader program for all of them.
     for (let i = 0; i < MAX_POOLS; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0x5dff3a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
-      this.pools.push({ disc: new GroundDisc(h.ctx.scene, mat), mat, x: 0, z: 0, r: 1, t: 0, life: 1, tickT: 0, from: { y: 0, deck: -1 }, ult: false });
+      const mat = sludgeMaterial(true);
+      this.pools.push({ disc: new GroundDisc(h.ctx.scene, mat), mat, x: 0, z: 0, r: 1, t: 0, life: 1, tickT: 0, seed: 0, from: { y: 0, deck: -1 }, ult: false });
     }
     for (let i = 0; i < TRAIL_N; i++) {
-      // Normal blending (an additive glow vanishes on white snow): an opaque-ish toxic green sludge.
-      const mat = new THREE.MeshBasicMaterial({ color: 0x46d414, transparent: true, opacity: 0, depthWrite: false });
-      this.puddles.push({ disc: new GroundDisc(h.ctx.scene, mat), mat, x: 0, z: 0, r: 1, t: 0, life: 1, from: { y: 0, deck: -1 } });
+      const mat = sludgeMaterial(false);
+      this.puddles.push({ disc: new GroundDisc(h.ctx.scene, mat), mat, x: 0, z: 0, r: 1, t: 0, life: 1, seed: 0, from: { y: 0, deck: -1 } });
+    }
+  }
+
+  // Visuals (lazily built on first use so non-ISOTOPE pilots never pay for them): the spray stream, wave bands, the
+  // Meltdown sphere, the NUKE (flash, dome, mushroom cloud, surge), the radiation shimmer and the NUKE crater.
+  private fx: { set: IsotopeFx; crater: { disc: GroundDisc; mat: THREE.ShaderMaterial; t: number; life: number } } | null = null;
+
+  private get vis() {
+    if (!this.fx) {
+      this.fx = withFxRandom(() => {
+        const mat = craterMaterial();
+        const disc = new GroundDisc(this.ctx.scene, mat);
+        // Under the fallout pool laid on top of it.
+        disc.mesh.renderOrder = 1;
+        return { set: new IsotopeFx(this.ctx.scene), crater: { disc, mat, t: 0, life: 1 } };
+      });
+    }
+    return this.fx;
+  }
+
+  /** Build the effects now (hidden) so the load-time warm-up compiles them (render/warmup.ts). */
+  prewarm(): void {
+    void this.vis;
+  }
+
+  /** Visible off-scene stand-ins of the hidden ISOTOPE effects (Game's warm set): one sludge decal of each kind and
+   *  the crater share their programs with the rest. */
+  warmMeshes(): THREE.Object3D[] {
+    const v = this.vis;
+    return v.set.warmMeshes([this.pools[0].disc.mesh, this.puddles[0].disc.mesh, v.crater.disc.mesh]);
+  }
+
+  /** Snow depth for effect placement only: a bound snow that is a stand-in (a headless sim's stub) reads as bare
+   *  ground, so the VFX never break a simulation. */
+  private readonly fxSnow = {
+    getDepth: (x: number, z: number): number => {
+      const d: unknown = this.b.snow?.getDepth(x, z);
+      return typeof d === 'number' ? d : 0;
+    },
+  };
+
+  private get live(): boolean {
+    return this.b.stats.plowKind === 'isotope' && !this.b.stats.snowKit;
+  }
+
+  /** Height for a flat wave band of radius R round (x, z) cast from feet height fromY: the highest floor top (snow
+   *  included) at the centre and round its outer ring, so the band lies on the snow instead of under it. */
+  private waveY(x: number, z: number, R: number, fromY: number): number {
+    const t = this.ctx.terrain;
+    const snow = this.fxSnow;
+    let y = floorTop(t, snow, fromY, x, z);
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      for (let k = 0; k < 2; k++) {
+        const r = R * (k ? 0.95 : 0.7);
+        const fy = floorTop(t, snow, fromY, x + Math.sin(a) * r, z + Math.cos(a) * r);
+        // past a deck edge (a much lower floor) does not count
+        if (Math.abs(fy - fromY) < 2.5) y = Math.max(y, fy);
+      }
+    }
+    return Math.min(y, fromY + 1.5);
+  }
+
+  /** Every frame (from updatePools, which always runs): the shader clock, the spray stream, waves / Meltdown / NUKE and
+   *  the crater's cooling. */
+  private updateFx(dt: number): void {
+    isoClock.value = this.ctx.time;
+    const plow = this.b.plow;
+    const spray = this.sprayOn && this.live && !!plow && !plow.dead;
+    if (!this.fx && !spray) return;
+    const v = this.vis;
+    if (plow) {
+      plow.getForward(_f);
+      const st = this.b.stats;
+      const range = sprayRange(st.maxBallRadius) + (st.sprayReach || 0);
+      const fy = plow.position.y;
+      const endY = floorTop(this.ctx.terrain, this.fxSnow, fy, plow.position.x + _f.x * range * 0.85, plow.position.z + _f.z * range * 0.85) - fy + 0.3;
+      v.set.spray.set(dt, spray, plow.position.x, fy, plow.position.z, Math.atan2(_f.x, _f.z), range, st.avalancheCore ? 1.05 : 0.85, NOZZLE_Y, NOZZLE_Z, Math.max(0.3, Math.min(NOZZLE_Y, endY)), this.ctx.time);
+    } else v.set.spray.hide();
+    v.set.update(dt);
+    const cr = v.crater;
+    if (cr.t > 0) {
+      cr.t -= dt;
+      if (cr.t <= 0) cr.disc.hide();
+      else {
+        const age = cr.life - cr.t;
+        cr.mat.uniforms.uOpacity.value = Math.min(1, age / 0.15, cr.t / 1.5);
+        cr.mat.uniforms.uHeat.value = Math.max(0.12, 1 - age / CRATER_COOL);
+      }
     }
   }
 
@@ -322,6 +436,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
     pl.life = pl.t = life;
     pl.tickT = 0;
     pl.ult = ult;
+    pl.seed = fxRand() * 40;
     pl.from.y = from.y;
     pl.from.deck = from.deck;
     // After the cast's melt: the pool lies on the snow left at its rim.
@@ -375,14 +490,14 @@ export class IsotopeKit extends Kit implements VehicleKit {
     // Fx start on the floor under the plow (0 on flat arenas).
     const from = castOrigin(plow, this.meltFrom);
     const top = from.y;
-    _q.set(px, top + 0.15, pz);
-    ctx.fx.ring(_q, R * 0.5, 0xb8ff6a);
-    ctx.fx.ring(_q, R, 0x5dff3a);
-    ctx.fx.ring(_q, R * 1.1, 0x1f8a10);
-    ctx.fx.burst(_q, { color: 0x7dff4a, count: 50, speed: 13, size: 0.3, gravity: -2, life: 0.8 });
-    ctx.fx.burst(_q, { color: 0xeaff6a, count: 24, speed: 7, size: 0.2, gravity: -6, life: 0.9 });
-    _q.set(px, top + 2.2, pz);
-    ctx.fx.burst(_q, { color: 0x3dff1a, count: 30, speed: 4, size: 0.5, gravity: -5, life: 1.2 });
+    // A fresnel energy sphere swells round the hauler and pops into a toxic shockwave band out to R (fx/isotopeFx.ts),
+    // flinging hot sparks and globs of sludge.
+    const v = this.vis.set;
+    v.melts.spawn(px, top, pz, R);
+    v.waves.spawn(px, this.waveY(px, pz, R, top), pz, R * 0.35, R, 0.5, 0.42, 1.8, 1, MELT_POP_S);
+    _q.set(px, top + 1, pz);
+    ctx.fx.burst(_q, MELT_SPARKS);
+    ctx.fx.burst(_q, MELT_GLOBS);
     this.shake(0.7);
     this.impactHit('meltdown', _q.set(px, top + 1, pz));
     this.b.audio.play('thud', { pitch: 0.7 });
@@ -427,31 +542,18 @@ export class IsotopeKit extends Kit implements VehicleKit {
     this.smashProps(px, pz, R);
     // Flash, shockwave rings, a rising stem and a mushroom cap, all from the floor it went off on: everything glows
     // radioactive green (a white-hot core, then green light, green rings and a green-lit cloud).
-    _q.set(px, top + 0.2, pz);
-    ctx.fx.ring(_q, R * 0.3, 0xeaffd0);
-    ctx.fx.ring(_q, R * 0.65, 0xb8ff6a);
-    ctx.fx.ring(_q, R, 0x7dff4a);
-    ctx.fx.ring(_q, R * 1.15, 0x3dff5a);
-    ctx.fx.burst(_q, { color: 0xeaffc0, count: 40, speed: 26, size: 0.4, gravity: 4, life: 0.6 });
-    ctx.fx.burst(_q, { color: 0x7dff4a, count: 40, speed: 20, size: 0.34, gravity: 2, life: 0.8 });
-    ctx.fx.smoke(_q, { count: 30, color: 0x6dff3a, additive: 0.5, size: 1.4, grow: 2.5, life: 0.9, speed: 16, up: 2, rise: 1, drag: 2.5, spread: 1.5, opacity: 0.95, radial: true });
-    ctx.fx.smoke(_q, { count: 2, color: 0xffffff, additive: 1, size: 9, grow: 1.6, life: 0.35, speed: 0, up: 0, rise: 0, spread: 0, opacity: 1 });
-    ctx.fx.smoke(_q, { count: 3, color: 0x22ff44, additive: 1, size: 13, grow: 1.5, life: 0.7, speed: 0, up: 0, rise: 0, spread: 1, opacity: 0.55 });
-    ctx.fx.smoke(_q, { count: 28, color: 0xc8d8b0, size: 1.6, grow: 2.6, life: 2.4, speed: 17, up: 1, rise: 0.4, drag: 1.6, spread: 2, opacity: 0.75, radial: true });
-    ctx.fx.scorch(_q, R * 0.4, 1);
-    // The mushroom: a hot stem rising into a rolling cap low enough (~5 m) for the chase camera (~8 m up) to frame it,
-    // with a glowing green underside and a ring of churning cloud round its rim.
-    for (let i = 0; i < 7; i++) {
-      _q.set(px, top + 0.6 + i * 0.68, pz);
-      const hot = i < 4;
-      ctx.fx.smoke(_q, { count: 5, color: hot ? 0x7dff50 : 0xa8c890, additive: hot ? 0.6 : 0.1, size: 0.9 + i * 0.08, grow: 2, life: 2.4 + i * 0.1, speed: 0.5, up: 3.2 - i * 0.3, rise: 0.7, drag: 1, spread: 0.55, opacity: hot ? 0.9 : 0.8 });
-    }
-    _q.set(px, top + 5.4, pz);
-    ctx.fx.smoke(_q, { count: 26, color: 0xa8b88a, size: 1.7, grow: 2.2, life: 3.2, speed: 5, up: 1.2, rise: 0.35, drag: 1, spread: 1.2, opacity: 0.85, radial: true });
-    ctx.fx.smoke(_q, { count: 12, color: 0xc8dca0, size: 2, grow: 2, life: 3, speed: 1.5, up: 1.6, rise: 0.4, drag: 1, spread: 1.5, opacity: 0.85 });
-    _q.set(px, top + 4.9, pz);
-    ctx.fx.smoke(_q, { count: 16, color: 0x5dff3a, additive: 0.7, size: 1.6, grow: 2, life: 1.8, speed: 4, up: 0.4, rise: 0.2, drag: 1, spread: 1.2, opacity: 0.85, radial: true });
-    ctx.fx.smoke(_q, { count: 14, color: 0x22ff44, additive: 0.8, size: 1.5, grow: 2.2, life: 2.4, speed: 6, up: 0.5, rise: 0.2, drag: 1, spread: 1.6, opacity: 0.65, radial: true });
+    // A blinding (bounded) Cherenkov flash that settles into a fresnel shock dome at NUKE_RADIUS, a real mushroom
+    // cloud (a rising stem into a rolling toroidal cap, glowing from inside, cooling to grey), a ground-hugging base
+    // surge and thick wave bands out to the blast radius (fx/isotopeFx.ts); the crater and the giant fallout pool are
+    // laid after the melt (below).
+    const v = this.vis.set;
+    const wy = this.waveY(px, pz, R, top);
+    v.nuke.spawn(px, top, pz, R, wy - top);
+    v.waves.spawn(px, wy, pz, R * 0.15, R, 0.85, 0.42, 4, 1);
+    v.waves.spawn(px, this.waveY(px, pz, R * 0.55, top), pz, 0.5, R * 0.55, 0.42, 0.55, 2.2, 0.9);
+    _q.set(px, top + 0.6, pz);
+    ctx.fx.burst(_q, NUKE_SPARKS);
+    ctx.fx.smoke(_q, { count: 18, color: 0xb8c8a0, size: 1.6, grow: 2.6, life: 2, speed: 17, up: 1, rise: 0.4, drag: 1.8, spread: 2, opacity: 0.7, radial: true });
     // Then the green afterflashes (updateNukePulses).
     this.nukePulseT = 0;
     this.nukePulseI = 0;
@@ -487,8 +589,14 @@ export class IsotopeKit extends Kit implements VehicleKit {
       if (dealt > 0) ctx.fx.floatText(_q, `☢${Math.round(dealt)}`, '#eaff6a', 1.4);
     }
     this.clearTargets();
-    // A huge fallout pool that lingers.
+    // A huge fallout pool that lingers, on a charred crater with glowing cracks.
     this.layPool(px, pz, R * 0.55, st.poolSeconds * 1.5, this.nukeFrom, true);
+    const cr = this.vis.crater;
+    cr.t = cr.life = Math.max(CRATER_COOL + 2, st.poolSeconds * 1.5);
+    cr.mat.uniforms.uR.value = R * CRATER_FRAC;
+    cr.mat.uniforms.uSeed.value = fxRand() * 40;
+    cr.mat.uniforms.uOpacity.value = 0;
+    cr.disc.place(ctx.terrain, px, pz, R * CRATER_FRAC, top, this.nukeFrom.deck, 0.035, this.b.snow);
   }
 
   /** The NUKE's green afterflashes (visual only): the pooled impact light re-fired green, a green glow puff in the
@@ -506,7 +614,9 @@ export class IsotopeKit extends Kit implements VehicleKit {
       const a = i * 2.4;
       _q.set(px, top + 4.6 + (i % 3) * 0.6, pz);
       this.impactHit('nukePulse', _q, 0.6 + 0.6 * k);
-      ctx.fx.smoke(_q, { count: 2, color: i % 2 ? 0x4dff4a : 0x22ff44, additive: 1, size: 3.5 + 3.5 * k, grow: 1.6, life: 0.4, speed: 0, up: 0, rise: 0, spread: 1.4, opacity: 0.6 });
+      // The cloud lights up from inside, and a thick wave band rolls out over the ground.
+      const v = this.vis.set;
+      v.nuke.pulse(0.5 + 0.5 * k);
       ctx.fx.burst(_q, NUKE_PULSE_BURST);
       // Arcs crackling from the cap out to its rim.
       for (let j = 0; j < 2; j++) {
@@ -515,9 +625,8 @@ export class IsotopeKit extends Kit implements VehicleKit {
         _r.set(px + Math.sin(b + 0.6) * (4 + 2 * k), top + 2.6 + Math.random() * 3, pz + Math.cos(b + 0.6) * (4 + 2 * k));
         this.lightning.bolt(_p, _r, { life: 0.16, width: 0.24, jag: 1.1, color: 0x9dff5a });
       }
-      _q.set(px, top + 0.2, pz);
-      ctx.fx.ring(_q, NUKE_RADIUS * (0.45 + 0.5 * (1 - k)), i % 2 ? 0x7dff4a : 0xb8ff6a);
-      ctx.fx.smoke(_q, { count: 6, color: 0x3dff4a, additive: 0.8, size: 1.2, grow: 2.4, life: 0.8, speed: 10, up: 0.6, rise: 0.4, drag: 2.2, spread: 2, opacity: 0.7, radial: true });
+      const r = NUKE_RADIUS * (0.45 + 0.5 * (1 - k));
+      v.waves.spawn(px, this.waveY(px, pz, r, top), pz, NUKE_RADIUS * 0.12, r, 0.75, 0.3, 1.2 * k, 0.55 + 0.45 * k);
     }
     if (this.nukePulseI >= NUKE_PULSES.length) this.nukePulseT = -1;
   }
@@ -527,6 +636,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
     const ctx = this.ctx;
     const st = this.b.stats;
     this.updateNukePulses(dt);
+    this.updateFx(dt);
     let active = false;
     for (const pl of this.pools) {
       if (pl.t <= 0) continue;
@@ -537,7 +647,8 @@ export class IsotopeKit extends Kit implements VehicleKit {
         continue;
       }
       const fade = Math.min(1, pl.t / 0.8, (pl.life - pl.t) / 0.25 + 0.2);
-      pl.mat.opacity = (0.32 + 0.08 * Math.sin(ctx.time * 6 + pl.x)) * fade;
+      setSludge(pl.mat, 0.9 * fade, pl.r, pl.seed, pl.life - pl.t);
+      pl.mat.uniforms.uHole.value = pl.ult ? 0.7 : 0;
       pl.tickT -= dt;
       if (pl.tickT > 0) continue;
       pl.tickT = POOL_TICK;
@@ -547,7 +658,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
       const bz = pl.z + Math.cos(a) * rr;
       const by = waveFloor(ctx.terrain, pl.from.y, bx, bz);
       // No bubbles past a deck edge (floor far below the cast level), where the pool doesn't reach.
-      if (Math.abs(by - pl.from.y) <= 2 * WAVE_BAND) {
+      if (fxRand() < 0.5 && Math.abs(by - pl.from.y) <= 2 * WAVE_BAND) {
         _q.set(bx, by + 0.3, bz);
         ctx.fx.burst(_q, UPDATE_POOLS_BURST);
       }
@@ -640,6 +751,9 @@ export class IsotopeKit extends Kit implements VehicleKit {
         }
       }
     }
+    // Radiation shimmer over every irradiated bot (stronger while a dose soaks in).
+    const shimmer = this.rads.size ? this.vis.set.shimmer : this.fx?.set.shimmer;
+    shimmer?.begin();
     for (const [e, t] of this.rads) {
       const left = t - dt;
       if (left <= 0 || !e.alive) {
@@ -648,6 +762,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
         continue;
       }
       this.rads.set(e, left);
+      shimmer?.add(e.position.x, e.position.y, e.position.z, e.radius, (this.doses.has(e) ? 1 : 0.55) * Math.min(1, left / 0.5));
       if (glow) {
         // A heavy dose glows hotter: a sickly halo of extra motes.
         if (this.doses.has(e)) {
@@ -658,13 +773,14 @@ export class IsotopeKit extends Kit implements VehicleKit {
         ctx.fx.burst(_q, UPDATE_RADS_BURST_2);
       }
     }
+    shimmer?.end();
     if (this.chainQueue.length === 0) return;
     const st = this.b.stats;
     // Detach the queue first: blasts queued while these are processed (chain kills) run next frame.
     const queued = this.chainQueue.splice(0, this.chainQueue.length);
     for (const c of queued) {
       _q.set(c.x, c.y + 0.6, c.z);
-      ctx.fx.ring(_q, CHAIN_RADIUS, 0x7dff4a);
+      this.vis.set.waves.spawn(c.x, this.waveY(c.x, c.z, CHAIN_RADIUS, c.y), c.z, 0.5, CHAIN_RADIUS, 0.4, 0.5, 1.2, 0.85);
       ctx.fx.burst(_q, UPDATE_RADS_BURST_3);
       this.b.audio.play('thud', { volume: 0.5, pitch: 1.3 });
       if (st.chainBlast <= 0) continue;
@@ -691,6 +807,11 @@ export class IsotopeKit extends Kit implements VehicleKit {
   }
 
   clear(): void {
+    if (this.fx) {
+      this.fx.set.clear();
+      this.fx.crater.t = 0;
+      this.fx.crater.disc.hide();
+    }
     this.meltCharge = 1;
     this.nukePulseT = -1;
     this.rads.clear();
