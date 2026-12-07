@@ -50,7 +50,9 @@ const KINDS: Record<ImpactKind, KindDef> = {
   punch: { color: 0xffa040, light: 55, range: 12, stop: 0.035, kick: 0.28, fov: -1.5, force: true },
   clap: { color: 0x8fd8ff, light: 150, range: 28, stop: 0.07, kick: 0.6, fov: -4 },
   meltdown: { color: 0x6dff3a, light: 120, range: 26, stop: 0.065, kick: 0.55, fov: -3.5 },
-  nuke: { color: 0x7dff4a, light: 600, range: 70, stop: 0.16, kick: 1.4, fov: -9, force: true, flash: 0.9, flashSec: 0.6, flashTint: '#8cff5a' },
+  /** ISOTOPE's NUKE. The light stays modest (was 600, which on HIGH bloom whited out about a third of the screen for
+   *  its first frames): the punch now comes from fx/isotopeFx.ts's flash, shock dome and mushroom cloud. */
+  nuke: { color: 0x7dff4a, light: 160, range: 70, stop: 0.16, kick: 1.4, fov: -9, force: true, flash: 0.9, flashSec: 0.6, flashTint: '#8cff5a' },
   /** The NUKE's green afterflashes: the pooled impact light re-fired green, a light green screen pulse, no hit-stop. */
   nukePulse: { color: 0x20ff40, light: 320, range: 64, stop: 0, kick: 0.25, fov: -1.5, flash: 0.22, flashSec: 0.32, flashTint: '#5dff3a' },
   /** The Classic's FIRESTORM: the NUKE's punch with a warm fire flash (not the ISOTOPE green). */
