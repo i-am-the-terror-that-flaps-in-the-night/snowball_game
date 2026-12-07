@@ -290,6 +290,9 @@ export abstract class PlowMotion extends PlowVisuals {
 
   /** Rush telegraph / charge aura (own plow and Duel puppet alike). */
   protected updateRushVisuals(dt: number): void {
+    // Blade fire: heating up through the charge, flame trails off both blade edges while rushing.
+    this.getBladeTip(_c);
+    this.rushFx.blaze(dt, this._dead ? -1 : this.rushChargeK, !this._dead && this.rushLeft > 0, _c.x, _c.y, _c.z, this.heading, this.bladeWidth);
     if (this._dead || this.rushChargeK < 0) {
       this.rushFx.telegraph(dt, -1, 0, 0, 0, 0, 0, 0, 0, 0, undefined, null);
       return;

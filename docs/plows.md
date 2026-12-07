@@ -64,19 +64,28 @@ up late game. It still plows snow into a ball: the ball grows as you plow and st
     stacks, a deep-coloured outline round each. The hull gets an **edge outline** and a **ground underglow ring** in the
     stack colour that pulse faster with stacks and dim as the window runs out. A new stack pops two rings and sparks at
     the target with a floating "STREAK x2 / x3 / x4". ON STREAK: embers and hot sparks off the blade and the flanks, and
-    orange / gold arcs crackling round the hull. The finisher: a huge expanding red-orange ground shockwave with a wall
-    and flash, ice shards and chunks flung out round the rim, "SHOCKWAVE!".
+    orange / gold arcs crackling round the hull. Every stacking slam sends a molten ground wave and a short flame wall out
+    to the slam zone (hotter with stacks). The finisher: two molten waves (the outer one with a tall flame wall) out to
+    the finisher zone, a white-hot dome flash, a ring of flame tongues and a cracked, glowing burn, ice shards and chunks
+    flung out round the rim, "SHOCKWAVE!". PLOW RUSH: flames lick off the blade while it charges; while rushing it trails
+    fire and embers off both blade edges.
   - **HUD**: a STREAK meter over the ability row, 4 pips filling in the stack colours, a bar that drains with the 3.5 s
     window (blinking in its last 30%), flashing hot "ON STREAK!" at 4; a white burst when the finisher spends it, a grey
     shake when it runs out.
 
 **F: Inferno**, a free fire cone (10 m base reach, more with Inferno Exhaust) that burns bots and ends in a fireball.
+Looks (`src/fx/FlameCone.ts`, `src/fx/fireFx.ts`): a streaky shader flame jet with a hot core and a soot shell, fire
+billows, tongues and embers over it and scorch under it; in its last 0.45 s a fireball (white core, flame shell, smoke
+trail) flies to the blast point, which goes off as a churning fire dome with a molten ground wave out to the blast
+radius, flames round the rim and a charred scorch. Burning bots are wrapped in licking flames.
 
 Line: Inferno Exhaust (hotter, faster fire), Shatter Slam (slams throw ice shards at bots around the impact), Snow
 Reserve (keep part of your ball after a slam), Slam Combo (back-to-back slams hit harder, stacking up to 3 times; +24% per stack at level 3, +39% at level 8).
 
 **Ultimate: FIRESTORM.** Fire damage fills the meter; when it's full, F fires a 360° fire nova (14 m) that leaves burning
-ground.
+ground. Looks: a flame wall and molten waves sweep out to the nova radius (stopping at deck edges), a fire mushroom
+rises from the cast; the burning ground is magma-cracked rock that cools to char over its life (and fades 1.4 s after),
+with flame patches, fire tornadoes and ember rain on it.
 
 Vehicles switched to the SNOWBALL kit (⚙ Settings) keep the old SPACE: a tap slams the held ball.
 

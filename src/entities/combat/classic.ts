@@ -2,47 +2,30 @@ import * as THREE from 'three';
 import { FlameCone } from '../../fx/FlameCone';
 import type { EnemyHandle, PlayerStats, PlowAPI } from '../../core/types';
 import { FX } from '../../config/upgrades';
-import { currentPreset, settings } from '../../core/settings';
-import { Focus, Kit, Reach, WAVE_BAND, _fwd, _p, _q, _tip, castOrigin, floorTop, waveFloor, type CastOrigin, type CombatHost } from './shared';
+import { currentPreset } from '../../core/settings';
+import { Focus, Kit, Reach, _fwd, _p, _q, _tip, castOrigin, floorTop, waveFloor, type CastOrigin, type CombatHost } from './shared';
 import { GroundDisc } from './groundDisc';
 import { ultMeter } from './ultimates';
 import { CHUNK_BIG, CHUNK_MAX, addChunks, cashIn } from './classicRush';
-import { Shockwaves } from './arsenalFx';
+import { FIREBALL_LEAD, FireFx, heatDiscMaterial } from '../../fx/fireFx';
+import { standIns } from '../../render/standIns';
 import { FINISHER_KNOCK, FINISHER_RADIUS, STREAK_COLORS, STREAK_CSS, STREAK_DEEP, STREAK_MAX, STREAK_REFUND, StreakHit, StreakState, streakDamage } from './classicStreak';
 
 /* Constant FX options for per-frame / per-hit paths (hoisted so they are not rebuilt per call; never mutated). */
-const UPDATE_FLAME_BURST = { color: 0xfff2b0, count: 2, speed: 9, size: 0.06, gravity: 8, life: 0.45 };
-const UPDATE_FLAME_BURST_2 = { color: 0x2c2628, count: 2, speed: 1.5, size: 0.7, gravity: -3, life: 1.1 };
 const UPDATE_BURNS_BURST = { color: 0x2c2628, count: 1, speed: 1, size: 0.6, gravity: -2.5, life: 1 };
 /** ...a FIRESTORM-lit bot's: warmer and lighter (it doesn't bury the storm). */
 const STORM_BURNS_SMOKE = { count: 1, color: 0x8a5a40, size: 0.5, grow: 2.6, life: 0.8, speed: 0.6, up: 1.5, rise: 1, drag: 1.6, spread: 0.3, opacity: 0.45 };
-const BURN_FLAME_A = { color: 0xff5a10, count: 3, speed: 2, size: 0.32, gravity: -7, life: 0.45 };
-const BURN_FLAME_B = { color: 0xffd040, count: 3, speed: 2, size: 0.32, gravity: -7, life: 0.45 };
-/** FIRESTORM visuals (no damage): fire whirls (small flame tornadoes) circling the cast point for the fire field's
- *  life, each a corkscrewing stream of rising glow puffs. Count (fxScale scales the puff rate), radius band (x field
- *  radius), swirl around the centre (rad/s), spin of each whirl (rad/s) and its radius (m), puffs a second per whirl. */
-const FS_COLUMNS = 6;
-const FS_COL_IN = 0.4;
-const FS_COL_OUT = 0.8;
-const FS_SWIRL = 0.8;
-const FS_SPIN = 11;
-const FS_WHIRL_R = 0.55;
-const FS_COL_RATE = 38;
-/** Scratch options for the whirl puffs (colour / size / dir rewritten per puff, read synchronously by fx.smoke). */
-const FS_FLAME = { count: 1, color: 0xff7a1a, additive: 0.9, size: 0.5, grow: 1.9, life: 0.85, speed: 0.2, up: 0, rise: 3, drag: 0.9, spread: 0.15, opacity: 0.95, dir: new THREE.Vector3() };
-const FS_EMBERS = { color: 0xffb040, count: 3, speed: 6, spread: 0.5, size: 0.08, length: 0.06, gravity: -4, life: 0.8 };
-const FS_FIELD_EMBER_A = { color: 0xff5a10, count: 2, speed: 2, size: 0.35, gravity: -7, life: 0.5 };
-const FS_FIELD_EMBER_B = { color: 0xffd040, count: 2, speed: 2, size: 0.35, gravity: -7, life: 0.5 };
-/** The cast: a white-hot core flash and a burst of rising flame (instead of a dark smoke puff). */
-const FS_CORE_FLASH = { count: 2, color: 0xfff0c0, additive: 1, size: 6, grow: 1.6, life: 0.3, speed: 0, up: 0, rise: 0, drag: 0, spread: 0, opacity: 1 };
-const FS_CORE_FIRE = { count: 18, color: 0xff7a1a, additive: 0.85, size: 1, grow: 2.2, life: 0.9, speed: 9, up: 4, rise: 2.5, drag: 1.8, spread: 1.2, opacity: 0.9, radial: true };
-const _up = new THREE.Vector3(0, 1, 0);
+/** Flame tongues a second licking up a burning bot (fx/fireFx.ts burnLick). */
+const BURN_LICK_RATE = 16;
+/** The FIRESTORM burning ground's look: magma heat at the cast and at the end of the field (it cools to char), and
+ *  seconds the char lingers once the field is out (visual only: the damage stops with the field). */
+const FIELD_HEAT0 = 1;
+const FIELD_HEAT1 = 0.22;
+const FIELD_COOL = 1.4;
 /** STREAK: a new stack's pop at the target (sparks + chunks per stack colour), ON STREAK's blade embers / smoke, the
  *  fizzle when it drops, and the SHOCKWAVE FINISHER's ice shards, chunks, embers and powder. */
 const STREAK_POP_SPARKS = STREAK_COLORS.map((color) => ({ color, count: 22, speed: 12, spread: 1, size: 0.1, length: 0.04, gravity: 16, life: 0.45 }));
 const STREAK_POP_BURST = STREAK_COLORS.map((color) => ({ color, count: 12, speed: 6, size: 0.24, gravity: 14, life: 0.6 }));
-const STREAK_EMBER = { color: 0xff5a10, count: 2, speed: 2.5, size: 0.28, gravity: -7, life: 0.45 };
-const STREAK_EMBER_2 = { color: 0xffd040, count: 2, speed: 5, size: 0.08, gravity: -9, life: 0.35 };
 const STREAK_TRAIL = { color: 0xff7a20, count: 2, speed: 7, spread: 0.35, size: 0.09, length: 0.05, gravity: 4, life: 0.4 };
 const STREAK_SMOKE = { color: 0x2c2628, count: 1, speed: 0.8, size: 0.5, gravity: -3, life: 0.8 };
 const FIZZLE_SMOKE = { count: 10, color: 0x8a9099, size: 0.55, grow: 2.6, life: 0.75, speed: 2.6, up: 1.3, rise: 0.5, drag: 2.6, spread: 1.1, opacity: 0.75 };
@@ -50,13 +33,10 @@ const FIZZLE_BURST = { color: 0x5f646c, count: 14, speed: 4, size: 0.15, gravity
 const FINISH_SHARDS = { color: 0x8fdcff, count: 70, speed: 22, spread: 1, size: 0.13, length: 0.05, gravity: 16, life: 0.75 };
 const FINISH_CHUNKS = { color: 0xe6f6ff, count: 34, speed: 15, size: 0.38, gravity: 20, life: 1.05 };
 const FINISH_CHUNKS_2 = { color: 0x5cc4ff, count: 26, speed: 11, size: 0.26, gravity: 16, life: 0.95 };
-const FINISH_EMBERS = { color: 0xff5a10, count: 40, speed: 13, size: 0.3, gravity: -5, life: 0.65 };
 const FINISH_RIM = { color: 0xbfeaff, count: 4, speed: 7, size: 0.3, gravity: 18, life: 0.75 };
 const FINISH_POWDER = { size: 2.6, color: 0xd6e3f3 };
 /** The finisher's ground waves rise at most this far (m) above the slam point's floor onto the snow round it. */
 const FINISH_LIFT = 1.2;
-/** The finisher's ground shockwaves: hot red-orange band, gold hot line. */
-const FINISH_PALETTE = { band: 0xe0300a, hot: 0xffd27a, wall: 0xff6a1a, tint: 0xff8a2a };
 /** ON STREAK: seconds between blade embers and (on average) between the crackling arcs round the hull. */
 const STREAK_EMBER_EVERY = 0.03;
 const STREAK_ARC_EVERY = 0.07;
@@ -87,6 +67,8 @@ const BURN_TICK = 0.5;
 const FIREBALL_RADIUS = 4.5;
 const FIREBALL_MULT = 1.6;
 const FIREBALL_KNOCK = 12;
+/** ...where it goes off, as a share of the flame range ahead of the blade. */
+const FIREBALL_AT = 0.6;
 /** FIRESTORM (Classic Plow's ultimate): fire damage you deal fills the 🔥 meter (this much on a fresh plow, see
  *  ultCharge); then F unleashes a 360° fire nova — FIRESTORM_MULT x storm dps across FIRESTORM_RADIUS (falling off
  *  to 50% at the rim), big knockback — and leaves the ground burning for FIRE_FIELD_SECONDS, igniting anything that
@@ -116,25 +98,24 @@ export class ClassicKit extends Kit {
   readonly burns = new Map<EnemyHandle, { t: number; tickT: number; storm: boolean }>();
   /** FIRESTORM burning ground: disc mesh (draped over the floor), time left, centre, cast floor, tick timer. */
   private fireField!: GroundDisc;
-  private fireFieldMat!: THREE.MeshBasicMaterial;
+  private fireFieldMat!: THREE.ShaderMaterial;
   private fireFieldT = 0;
+  /** Seconds the burnt-out field's char keeps fading after the fire is out (visual only). */
+  private fireCoolT = 0;
   private fireFieldX = 0;
   private fireFieldZ = 0;
   /** The floor the FIRESTORM was cast on: the burning ground judges height from it (not from the plow's live height). */
   private readonly fireFrom: CastOrigin = { y: 0, deck: -1 };
   private fireFieldTickT = 0;
-  /** FIRESTORM visuals: the flame columns' angle offset / radius (x field radius) and emit accumulators. */
-  private readonly colA = new Float32Array(FS_COLUMNS);
-  private readonly colR = new Float32Array(FS_COLUMNS);
-  private colAcc = 0;
-  private stormClock = 0;
   readonly flameCone: FlameCone;
+  /** The fire kit's effects (fx/fireFx.ts), built on first use (see vis). */
+  private fireVis: FireFx | null = null;
+  /** Burning-bot flame accumulator. */
+  private lickAcc = 0;
   /** SNOW CHUNKS packed by tap BALL SLAM hits (0..CHUNK_MAX); a PLOW RUSH slam spends them all. */
   chunks = 0;
   /** STREAK (combat/classicStreak.ts): stacks, window, the previous slam's targets. */
   readonly streak = new StreakState();
-  /** The SHOCKWAVE FINISHER's ground waves (built with the fire field). */
-  private shock!: Shockwaves;
   private emberT = 0;
   private arcT = 0;
 
@@ -143,11 +124,30 @@ export class ClassicKit extends Kit {
     this.flameCone = new FlameCone(h.ctx.scene);
   }
 
-  /** The FIRESTORM ground disc (built after the other combat meshes, keeping the scene order). */
+  /** The FIRESTORM ground disc (built after the other combat meshes, keeping the scene order): magma cracks that
+   *  char to black (fx/fireFx.ts heatDiscMaterial). */
   buildField(): void {
-    this.fireFieldMat = new THREE.MeshBasicMaterial({ color: 0xff5a10, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.fireFieldMat = heatDiscMaterial();
     this.fireField = new GroundDisc(this.ctx.scene, this.fireFieldMat);
-    this.shock = new Shockwaves(this.ctx.scene, 3, FINISH_PALETTE);
+  }
+
+  /** The fire effects, built on first use (hidden meshes in the scene; warmMeshes compiles them at load). */
+  private get vis(): FireFx {
+    if (!this.fireVis) {
+      const terrain = () => this.ctx.terrain;
+      this.fireVis = new FireFx(this.ctx.scene, (x, z, y) => waveFloor(terrain(), y, x, z));
+    }
+    return this.fireVis;
+  }
+
+  /** Build the fire effects now (hidden), so the game-load warm-up compiles them. */
+  prewarm(): void {
+    void this.vis;
+  }
+
+  /** Visible off-scene stand-ins of the kit's hidden fire meshes (Game's warm set). */
+  warmMeshes(): THREE.Object3D[] {
+    return [...this.vis.warmMeshes(), ...standIns([this.fireField.mesh]), ...this.flameCone.warmMeshes()];
   }
 
   /* ------------------------------------------------------------------ STREAK */
@@ -174,6 +174,12 @@ export class ClassicKit extends Kit {
   /** A slam (tap or rush end) landed on the first `n` of `hits` at (x, z) with zone radius `zone`: stack the streak
    *  (meter refund, ring pop + STREAK xN at the new target) or, `finisher`, play the SHOCKWAVE FINISHER. */
   landStreak(hits: readonly EnemyHandle[], n: number, x: number, z: number, zone: number, finisher: boolean): void {
+    // Every Classic slam sends a heat wave out over its zone, hotter with the stacks (the finisher plays its own).
+    if (!finisher || !this.streakLive) {
+      const plow = this.b.plow;
+      const k = this.streakLive ? this.streak.stacks : 0;
+      this.vis.slamWave(x, floorTop(this.ctx.terrain, this.b.snow, plow.position.y, x, z), z, zone, Math.min(1, 0.25 + 0.2 * k));
+    }
     if (!this.streakLive) return;
     const res = this.streak.land(hits, n, finisher);
     if (res === StreakHit.Finish) this.finisherFx(x, z, zone);
@@ -234,18 +240,13 @@ export class ClassicKit extends Kit {
         if (Number.isFinite(h) && h > ground) ground = Math.min(floor + FINISH_LIFT, h);
       }
     }
-    this.shock.reduceFlash = settings.reduceFlash;
-    this.shock.spawn(x, ground, z, zone * 1.75, { dur: 0.9, flashR: 4.2, flashY: 1.3, wallH: 3.6 });
-    this.shock.spawn(x, ground, z, zone, { dur: 0.5, wallH: 2 });
-    _q.set(x, ground, z);
-    fx.ring(_q, zone, 0xff4a12);
-    fx.ring(_q, zone * 1.18, 0xffc21a);
-    fx.ring(_q, zone * 0.55, 0xffffff);
-    _q.y = ground + 1;
+    // Molten waves (the outer one with a flame wall), a white-hot dome flash, a ring of flames and a cracked burn;
+    // the ice the slam shatters still flies out through it.
+    this.vis.finisher(x, ground, z, zone);
+    _q.set(x, ground + 1, z);
     fx.sparks(_q, null, FINISH_SHARDS);
     fx.burst(_q, FINISH_CHUNKS);
     fx.burst(_q, FINISH_CHUNKS_2);
-    fx.burst(_q, FINISH_EMBERS);
     _q.y = ground;
     fx.powder(_q, FINISH_POWDER);
     // Ice kicked up all round the rim.
@@ -267,7 +268,8 @@ export class ClassicKit extends Kit {
   /** STREAK every frame: the window (a grey fizzle when the stacks drop), ON STREAK's blade embers + crackling arcs
    *  round the hull, the finisher's waves. */
   updateStreak(dt: number): void {
-    this.shock.update(dt);
+    // The fire effects step once a frame, after every kit update that feeds them.
+    this.fireVis?.update(dt);
     const plow = this.b.plow;
     if (!this.streakLive || !plow || plow.dead) {
       this.streak.clear();
@@ -287,7 +289,7 @@ export class ClassicKit extends Kit {
       const side = blade ? (Math.random() * 2 - 1) * w : (Math.random() < 0.5 ? -1.25 : 1.25);
       const back = blade ? 0 : 1.5 + Math.random() * 3.5;
       _p.set(_tip.x + _fwd.z * side - _fwd.x * back, _tip.y + 0.3 + Math.random() * 1.3, _tip.z - _fwd.x * side - _fwd.z * back);
-      ctx.fx.burst(_p, Math.random() < 0.6 ? STREAK_EMBER : STREAK_EMBER_2);
+      this.vis.lick(_p.x, _p.y, _p.z, -_fwd.x * 3, 1.5, -_fwd.z * 3, blade ? 0.75 : 0.6);
       // Hot sparks streaming back off the blade (a flame trail behind the charge).
       ctx.fx.sparks(_p, _back.set(-_fwd.x, 0.25, -_fwd.z), STREAK_TRAIL);
       if (Math.random() < 0.12) ctx.fx.burst(_p, STREAK_SMOKE);
@@ -343,7 +345,8 @@ export class ClassicKit extends Kit {
     const range = st.flameRange;
     plow.getForward(_fwd);
     plow.getBladeTip(_tip);
-    const flaming = this.flameT > 0 && !plow.dead;
+    // The cone dies back while the fireball leaves it (the jet gathers into the ball).
+    const flaming = this.flameT > FIREBALL_LEAD * 0.45 && !plow.dead;
     this.flameCone.update(dt, flaming, _tip, plow.heading, range, FLAME_HALF);
     if (this.flameT <= 0) return;
     this.flameT -= dt;
@@ -352,19 +355,18 @@ export class ClassicKit extends Kit {
       return;
     }
     if (this.flameT <= 0) this.fireball(plow);
-    const fx = ctx.fx;
-    // Embers, sparks and smoke on top of the shader cone, plus melted snow underneath.
-    for (let i = 0; i < 4; i++) {
-      const k = 0.25 + Math.random() * 0.85;
-      const side = (Math.random() - 0.5) * 2 * k * range * Math.tan(FLAME_HALF) * 0.8;
-      _p.set(_tip.x + _fwd.x * k * range + _fwd.z * side, _tip.y + 0.7 + Math.random() * 1.1, _tip.z + _fwd.z * k * range - _fwd.x * side);
-      fx.burst(_p, { color: Math.random() < 0.6 ? 0xff5a10 : 0xffd040, count: 3, speed: 3, size: 0.3 + k * 0.3, gravity: -7, life: 0.4 });
-    }
-    _p.set(_tip.x + _fwd.x * range * 0.3, _tip.y + 1, _tip.z + _fwd.z * range * 0.3);
-    fx.burst(_p, UPDATE_FLAME_BURST);
-    if (Math.random() < 0.45) {
-      _p.set(_tip.x + _fwd.x * range * 0.9, _tip.y + 2.2, _tip.z + _fwd.z * range * 0.9);
-      fx.burst(_p, UPDATE_FLAME_BURST_2);
+    else {
+      // Fire billows, licking tongues, embers and soot on top of the shader cone, scorch left under it; in the last
+      // FIREBALL_LEAD s the fireball leaves the blade and flies to where fireball() goes off (followed every frame,
+      // so it lands on the blast whatever the plow does meanwhile).
+      const vis = this.vis;
+      vis.coneJet(dt, _tip.x, _tip.y, _tip.z, _fwd.x, _fwd.z, range, FLAME_HALF);
+      if (this.flameT < FIREBALL_LEAD) {
+        const k = range * FIREBALL_AT;
+        const bx = _tip.x + _fwd.x * k;
+        const bz = _tip.z + _fwd.z * k;
+        vis.fireballFly(dt, 1 - this.flameT / FIREBALL_LEAD, _tip.x, _tip.y, _tip.z, bx, waveFloor(ctx.terrain, plow.position.y, bx, bz), bz);
+      }
     }
     if (Math.random() < dt * 10) this.shake(0.06);
     if (this.b.snow) {
@@ -494,18 +496,14 @@ export class ClassicKit extends Kit {
     const ctx = this.ctx;
     plow.getForward(_fwd);
     plow.getBladeTip(_tip);
-    const k = st.flameRange * 0.6;
+    const k = st.flameRange * FIREBALL_AT;
     const x = _tip.x + _fwd.x * k;
     const z = _tip.z + _fwd.z * k;
     // Bursts start on the floor under the fireball (the plow's level; 0 on flat arenas).
     const top = waveFloor(ctx.terrain, plow.position.y, x, z);
-    _q.set(x, top + 1.2, z);
-    ctx.fx.burst(_q, { color: 0xff6a10, count: 36, speed: 12, size: 0.42, gravity: -3, life: 0.6 });
-    ctx.fx.burst(_q, { color: 0xffe070, count: 18, speed: 7, size: 0.3, gravity: -6, life: 0.5 });
-    ctx.fx.burst(_q, { color: 0x2c2628, count: 10, speed: 3, size: 0.9, gravity: -2.5, life: 1.2 });
-    _q.set(x, top + 0.15, z);
-    ctx.fx.ring(_q, FIREBALL_RADIUS, 0xff8a20);
-    ctx.fx.ring(_q, FIREBALL_RADIUS * 0.55, 0xffe070);
+    // A churning fire dome, a molten ground wave out to the blast radius, billows, embers, flames round the rim and a
+    // scorch that chars.
+    this.vis.explosion(x, top, z, FIREBALL_RADIUS);
     this.shake(0.45);
     this.impactHit('meltdown', _q.set(x, top + 1, z), 0.7);
     this.b.audio.play('explosion', { volume: 0.7, pitch: 0.85 });
@@ -526,26 +524,9 @@ export class ClassicKit extends Kit {
     // Everything starts on the floor the storm is cast on (the surface under the plow; 0 on flat arenas).
     const from = castOrigin(plow, this.fireFrom);
     const top = from.y;
-    _q.set(x, top + 0.15, z);
-    for (const [r, c] of [[0.35, 0xfff0a0], [0.65, 0xffb040], [1, 0xff5a10], [1.12, 0x8a1a00]] as const) ctx.fx.ring(_q, FIRESTORM_RADIUS * r, c);
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      for (const k of [0.35, 0.7, 1]) {
-        _q.set(x + Math.sin(a) * FIRESTORM_RADIUS * k, top + 0.8, z + Math.cos(a) * FIRESTORM_RADIUS * k);
-        ctx.fx.burst(_q, { color: Math.random() < 0.6 ? 0xff5a10 : 0xffd040, count: 4, speed: 5, size: 0.45, gravity: -6, life: 0.7 });
-      }
-    }
-    _q.set(x, top + 2.5, z);
-    ctx.fx.burst(_q, { color: 0xffe070, count: 60, speed: 16, size: 0.35, gravity: -2, life: 0.8 });
-    ctx.fx.smoke(_q, FS_CORE_FLASH);
-    _q.set(x, top + 1, z);
-    ctx.fx.smoke(_q, FS_CORE_FIRE);
-    ctx.fx.sparks(_q, _up, { color: 0xffb040, count: 40, speed: 16, spread: 0.6, size: 0.1, length: 0.06, gravity: 4, life: 0.9 });
-    for (let i = 0; i < FS_COLUMNS; i++) {
-      this.colA[i] = (i / FS_COLUMNS) * Math.PI * 2 + (Math.random() - 0.5) * 0.5;
-      this.colR[i] = FS_COL_IN + Math.random() * (FS_COL_OUT - FS_COL_IN);
-    }
-    this.colAcc = this.stormClock = 0;
+    // The nova: a flame wall and molten ground wave sweeping out to the blast radius, a mushroom of fire; then the
+    // burning ground's flame patches, fire tornadoes and ember rain for the field's life (fx/fireFx.ts).
+    this.vis.stormCast(x, top, z, FIRESTORM_RADIUS, FIRE_FIELD_RADIUS, FIRE_FIELD_SECONDS);
     this.shake(1);
     this.impactHit('firestorm', _q.set(x, top + 1, z));
     this.b.audio.play('explosion', { volume: 1, pitch: 0.6 });
@@ -557,32 +538,33 @@ export class ClassicKit extends Kit {
     this.fireFieldZ = z;
     this.fireFieldTickT = 0;
     this.fireField.place(ctx.terrain, x, z, FIRE_FIELD_RADIUS, from.y, from.deck, 0.07, this.b.snow);
+    this.fireFieldMat.uniforms.uR.value = FIRE_FIELD_RADIUS;
+    this.fireCoolT = 0;
   }
 
-  /** FIRESTORM burning ground: flickers, keeps everything inside alight, small contact damage. */
+  /** FIRESTORM burning ground: glows and chars, keeps everything inside alight, small contact damage. */
   updateFireField(dt: number): void {
-    if (this.fireFieldT <= 0) return;
-    this.fireFieldT -= dt;
     if (this.fireFieldT <= 0) {
-      this.fireField.hide();
+      // Burnt out: the char fades away (the damage stopped with the fire).
+      if (this.fireCoolT > 0) {
+        this.fireCoolT -= dt;
+        this.fireFieldMat.uniforms.uAlpha.value = 0.9 * Math.max(0, this.fireCoolT / FIELD_COOL);
+        if (this.fireCoolT <= 0) this.fireField.hide();
+      }
       return;
     }
-    const ctx = this.ctx;
-    const fade = Math.min(1, this.fireFieldT / 0.8, (FIRE_FIELD_SECONDS - this.fireFieldT) / 0.2 + 0.3);
-    this.fireFieldMat.opacity = (0.42 + 0.1 * Math.sin(ctx.time * 11) + 0.06 * Math.random()) * fade;
-    for (let i = 0; i < 3; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const rr = Math.sqrt(Math.random()) * FIRE_FIELD_RADIUS;
-      const ex = this.fireFieldX + Math.sin(a) * rr;
-      const ez = this.fireFieldZ + Math.cos(a) * rr;
-      const ey = waveFloor(ctx.terrain, this.fireFrom.y, ex, ez);
-      // Past a deck edge (floor far below the cast level) the field doesn't burn: no embers there either.
-      if (Math.abs(ey - this.fireFrom.y) > 2 * WAVE_BAND) continue;
-      _q.set(ex, ey + 0.4, ez);
-      ctx.fx.burst(_q, Math.random() < 0.6 ? FS_FIELD_EMBER_A : FS_FIELD_EMBER_B);
-      if (i === 0) ctx.fx.sparks(_q, _up, FS_EMBERS);
+    this.fireFieldT -= dt;
+    const u = this.fireFieldMat.uniforms;
+    u.uTime.value = this.ctx.time % 1000;
+    if (this.fireFieldT <= 0) {
+      u.uHeat.value = 0;
+      this.fireCoolT = FIELD_COOL;
+      return;
     }
-    this.updateStormColumns(dt, fade);
+    // Fresh magma at the cast cooling to char; the flames, tornadoes and embers are FireFx's (stormCast).
+    const life = this.fireFieldT / FIRE_FIELD_SECONDS;
+    u.uHeat.value = FIELD_HEAT1 + (FIELD_HEAT0 - FIELD_HEAT1) * life ** 0.8;
+    u.uAlpha.value = 0.9 * Math.min(1, (FIRE_FIELD_SECONDS - this.fireFieldT) / 0.15 + 0.2);
     this.fireFieldTickT -= dt;
     if (this.fireFieldTickT > 0) return;
     this.fireFieldTickT = FIRE_FIELD_TICK;
@@ -602,39 +584,6 @@ export class ClassicKit extends Kit {
     this.clearTargets();
   }
 
-  /** FIRESTORM visuals, while the field burns: fire whirls circling the cast point, each puff leaving a small circle
-   *  round the whirl's axis with a tangential kick, so it corkscrews up into a flame column. Pure show: no damage. */
-  private updateStormColumns(dt: number, fade: number): void {
-    const fx = this.ctx.fx;
-    const terrain = this.ctx.terrain;
-    this.stormClock += dt;
-    const t = this.stormClock;
-    const R = FIRE_FIELD_RADIUS;
-    const fy = this.fireFrom.y;
-    // FS_COL_RATE puffs a second per whirl (x fade, x fxScale), round-robin over the whirls.
-    this.colAcc += dt * FS_COL_RATE * FS_COLUMNS * fade * currentPreset().fxScale;
-    let col = Math.floor(t * 97) % FS_COLUMNS;
-    const f = FS_FLAME;
-    while (this.colAcc >= 1) {
-      this.colAcc -= 1;
-      col = (col + 1) % FS_COLUMNS;
-      const a = this.colA[col] + t * FS_SWIRL;
-      const r = this.colR[col] * R;
-      const x = this.fireFieldX + Math.sin(a) * r;
-      const z = this.fireFieldZ + Math.cos(a) * r;
-      const y = waveFloor(terrain, fy, x, z);
-      if (Math.abs(y - fy) > 2 * WAVE_BAND) continue;
-      const s = t * FS_SPIN + col * 2.1 + Math.random() * 0.6;
-      const hot = Math.random() < 0.35;
-      _p.set(x + Math.sin(s) * FS_WHIRL_R, y + 0.3 + Math.random() * 0.6, z + Math.cos(s) * FS_WHIRL_R);
-      f.dir.set(Math.cos(s) * 3, 9.5 + Math.random() * 3, -Math.sin(s) * 3);
-      f.color = hot ? 0xffd060 : Math.random() < 0.5 ? 0xff7a1a : 0xff4a10;
-      f.size = hot ? 0.4 : 0.55;
-      f.additive = hot ? 1 : 0.9;
-      fx.smoke(_p, f);
-    }
-  }
-
   /** Burn damage over time from Inferno, credited to the player (lifesteal / adrenaline apply). */
   updateBurns(dt: number): void {
     if (this.burns.size === 0) return;
@@ -642,6 +591,7 @@ export class ClassicKit extends Kit {
     const st = this.b.stats;
     const dps = st.flameDps;
     const storm = stormDps(st);
+    const fxs = currentPreset().fxScale;
     for (const [e, b] of this.burns) {
       if (!e.alive || dps <= 0) {
         this.burns.delete(e);
@@ -649,10 +599,11 @@ export class ClassicKit extends Kit {
       }
       b.t -= dt;
       b.tickT -= dt;
-      // Burning bots are wrapped in flames + trailing smoke.
-      if (Math.random() < dt * 30) {
-        _p.set(e.position.x + (Math.random() - 0.5) * e.radius * 1.4, e.position.y + 0.6 + Math.random() * e.radius * 1.2, e.position.z + (Math.random() - 0.5) * e.radius * 1.4);
-        ctx.fx.burst(_p, Math.random() < 0.55 ? BURN_FLAME_A : BURN_FLAME_B);
+      // Burning bots are wrapped in licking flames + trailing smoke.
+      this.lickAcc += dt * BURN_LICK_RATE * fxs;
+      while (this.lickAcc >= 1) {
+        this.lickAcc -= 1;
+        this.vis.burnLick(e.position.x, e.position.y, e.position.z, e.radius);
       }
       if (Math.random() < dt * 6) {
         _p.set(e.position.x, e.position.y + e.radius + 1.2, e.position.z);
@@ -679,12 +630,13 @@ export class ClassicKit extends Kit {
   clear(): void {
     this.chunks = 0;
     this.streak.clear();
-    this.shock.clear();
+    this.fireVis?.clear();
     this.flameCone.hide();
     this.flameT = 0;
     this.flameCharge = 1;
     this.burns.clear();
     this.fireFieldT = 0;
+    this.fireCoolT = 0;
     this.fireField.hide();
   }
 }
