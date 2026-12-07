@@ -130,6 +130,10 @@ export class CameraRig implements CameraRigAPI {
 
   constructor(ctx: GameContext) {
     this.ctx = ctx;
+    // Motion pass impact tiers (fx/hitReact.ts): the player's smash-tier hits (white impact frames) also split colours.
+    ctx.events?.on('impact', (e) => {
+      if (e.mine && e.tier >= 3) this.jolt(e.boss ? STYLE.aberrSmashBoss : STYLE.aberrSmash);
+    });
   }
 
   setMode(mode: 'follow' | 'menu'): void {

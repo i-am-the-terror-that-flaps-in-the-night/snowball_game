@@ -26,6 +26,12 @@ import { detour } from '../world/omega/nav';
 import {
   AIR_STEER, ICE_ACCEL, ICE_GRIP, LAVA_DPS, LAVA_OUT, LavaCache, SLOPE_PULL, V_LANDED, bonkCeiling, followRide, launchVert, rebaseRide, snowRide, stepVertical, steerLava,
 } from '../world/terrainMotion';
+import { settings } from '../core/settings';
+import {
+  SPARK_COUNT, SPARK_SPEED, TIER_HIT, TIER_SMASH, TIER_TAP, bodyKickScale, impactFrames, impactTier, reactStrength,
+} from '../fx/hitReact';
+import { impactWhiteWarm } from '../fx/impactFrames';
+import { BotWrecks } from './enemies/wrecks';
 
 /* EnemyManager: owns every bot (minions + bosses) of Snowplow Showdown.
  *  - spawning through ENEMY_GATES (bots drive in through the gate opening, then stay clamped inside ARENA)
@@ -58,6 +64,18 @@ const SHATTER_SNOW = { color: 0xffffff, count: 40, speed: 9, size: 0.3, gravity:
 const SHATTER_ICE = { color: 0x9fe0ff, count: 26, speed: 11, size: 0.14, gravity: 16, life: 0.8 };
 const SHATTER_GLINT = { color: 0x4ab8ff, count: 18, speed: 7, size: 0.1, gravity: 4, life: 0.6 };
 const SNOW_COPY_COINS = 10;
+/** Motion pass (docs/motion-pass.md): metal hit sparks (hot white cooling to orange; LOW quality halves the count via
+ *  Fx.sparks), the smash streak, and the scratch payload of the 'impact' event (reused, never kept by listeners). */
+const HIT_SPARKS = { count: 8, color: 0xff8a1a, speed: 10, spread: 0.7, size: 0.09, length: 0.06, gravity: 22, life: 0.4 };
+const SMASH_STREAK = { count: 10, color: 0xfff1c0, speed: 24, spread: 0.12, size: 0.09, length: 0.08, gravity: 6, life: 0.3 };
+const IMPACT_EVENT = { tier: 0, x: 0, y: 0, z: 0, dirX: 0, dirZ: 0, kill: false, boss: false, mine: true };
+/** A kill this soon (s) after a hit launches the wreck along that hit. */
+const HIT_MEMORY = 0.3;
+/** Light hits throw sparks at most this often per bot (s). */
+const TAP_SPARK_GAP = 0.06;
+/** Bots whose defeat stays the old instant explosion (scripted defeats: THE CHAIRMAN, THE WHITEOUT's eye, Omega). */
+const NO_TUMBLE: ReadonlySet<EnemyType> = new Set<EnemyType>(['chairman', 'whiteout', 'stormheart', 'omega']);
+const _hd = new THREE.Vector3();
 
 /** Knockback speed (m/s) above which a flying bot smashes a destructible prop (cf. Plow's PROP_SMASH_SPEED). */
 const BOT_PROP_SMASH_SPEED = 6;
@@ -215,6 +233,8 @@ export class EnemyManager implements EnemyManagerAPI, Host {
   // terrain scratch (no per-frame allocation)
   private surf = makeSurface();
   private debrisSurf = makeSurface();
+  /** Tumbling wrecks (enemies/wrecks.ts): a killed bot's rig, until it bursts. */
+  private wrecks: BotWrecks;
   private lava = new LavaCache();
   private lavaOut = { h: 0, v: 0 };
   private conv = { x: 0, z: 0 };
@@ -243,6 +263,16 @@ export class EnemyManager implements EnemyManagerAPI, Host {
     this.ctx = ctx;
     this.decals = new DecalPool(ctx.scene);
     this.bars = new HpBars(ctx.scene);
+    this.wrecks = new BotWrecks(
+      {
+        ctx,
+        sfx: (n, v, p, g) => this.sfx(n, v, p, g),
+        inLava: (x, z) => this.lava.list.length > 0 && this.lava.hit(x, z),
+        ground: (x, z, y) => this.wreckGround(x, z, y),
+        wreckDone: (e, x, y, z, vx, vz, gy, sunk, silent) => this.wreckDone(e, x, y, z, vx, vz, gy, sunk, silent),
+      },
+      ARENA,
+    );
     // What the Mirror Plow watches: slams and Plow Rushes, and each plow's F ability (by plow kind).
     ctx.events.on('slam', () => this.cue(MirrorMove.Ring));
     ctx.events.on('plowRush', () => this.cue(MirrorMove.Dash));
@@ -519,6 +549,8 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       resetAI(this, e);
     }
 
+    this.react(e, dmg, dl > 1e-3 ? -dx : 0, dl > 1e-3 ? -dz : 0, src, deflect, opts);
+
     ctx.events.emit('enemyHit', { enemy: e, damage: dmg });
     // THE CHAIRMAN does not just blow up: at 0 HP he plays his defeat (the PROTOCOL C button), then wrecks (wreck())
     if (e.hp <= 0 && e.type === 'chairman' && chairmanDown(this, e)) {
@@ -534,6 +566,7 @@ export class EnemyManager implements EnemyManagerAPI, Host {
   }
 
   clear(): void {
+    this.wrecks.clear();
     for (const e of this.list) if (e.alive) this.removeVisual(e);
     this.list.length = 0;
     this.aliveN = 0;
@@ -620,6 +653,7 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       if (e.alive) this.render(e, dt);
     }
     this.syncBars();
+    this.wrecks.update(dt);
     this.updateDebris(dt);
     donaldProps.update(this, dt);
     chairmanProps.update(this, dt);
@@ -1554,7 +1588,11 @@ export class EnemyManager implements EnemyManagerAPI, Host {
     e.alive = false;
     this.aliveN = Math.max(0, this.aliveN - 1);
     this.releaseToken(e);
-    this.removeVisual(e);
+    // Motion pass: the rig tumbles as a wreck and bursts later (enemies/wrecks.ts); scripted defeats and the
+    // shattering kinds keep the instant explosion. Gameplay is done with the bot either way.
+    const tumble = !NO_TUMBLE.has(e.type) && !e.snow;
+    if (tumble) this.toWreck(e);
+    else this.removeVisual(e);
     if (e.isBoss) {
       this.refreshBosses();
       if (!this.bossList.length && this.list.some((b) => b.alive && b.summoned)) this.powerDownT = POWER_DOWN_DELAY;
@@ -1570,33 +1608,8 @@ export class EnemyManager implements EnemyManagerAPI, Host {
 
     const fx = ctx.fx;
     const p = e.position;
-    const h = e.rig.height;
-    this.spawnDebris(e);
-    _v.set(p.x, e.groundY + h * 0.5, p.z);
-    const big = e.isBoss ? 2.2 : 1;
-    fx.burst(_v, { color: def.color, count: Math.round(18 * big + e.radius * 6), speed: 8 * Math.sqrt(big), size: 0.16 * big, gravity: 18, life: 0.9 });
-    fx.burst(_v, { color: 0xffffff, count: Math.round(22 * big), speed: 6 * Math.sqrt(big), size: 0.3 * big, gravity: 12, life: 1.0 });
-    fx.burst(_v, { color: 0xffa23a, count: Math.round(14 * big), speed: 10 * Math.sqrt(big), size: 0.1, gravity: 16, life: 0.45 });
-    fx.burst(_v, { color: 0x3a3a40, count: Math.round(8 * big), speed: 3, size: 0.4 * big, gravity: -3, life: 1.2 });
-    fx.fireball(_v, (0.6 + e.radius * 0.4) * big);
-    _v.y = e.groundY + 0.1;
-    fx.ring(_v, e.radius * 2.5, 0xffd27a);
-    fx.scorch(_v, (1.2 + e.radius * 1.1) * big);
-    fx.smolder(_v, { scale: (0.6 + e.radius * 0.35) * big, seconds: e.isBoss ? 3 : 2.5 });
-    if (e.isBoss) {
-      fx.ring(_v, e.radius * 4.5, def.color);
-      _v.y = e.groundY + h * 0.8;
-      fx.burst(_v, { color: def.accent, count: 50, speed: 14, size: 0.2, gravity: 14, life: 1.3 });
-      fx.burst(_v, { color: 0xffe14a, count: 40, speed: 9, size: 0.14, gravity: 6, life: 1.4 });
-      fx.shake(1.4);
-      ctx.impact.hit('bossKill', _v, 1, { stop: false });
-      this.sfx('explosion', 1, 0.8, 0);
-      this.sfx('bossDefeated', 1, 1, 0);
-    } else {
-      fx.shake(clamp(0.12 + e.radius * 0.12, 0.15, 0.45));
-      ctx.impact.hit('wreck', _v.set(p.x, e.groundY + h * 0.5, p.z), 0.6 + e.radius * 0.3);
-      this.sfx('kill', 0.9, 1.15 - e.radius * 0.15, 0.03);
-    }
+    if (tumble) this.killPop(e);
+    else this.explode(e, p.x, e.groundY + e.rig.height * 0.5, p.z, e.groundY, e.vx, e.vz, true);
 
     // drop carried snow
     const snow = ctx.snow;
@@ -1860,6 +1873,24 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       rig.glow.color.copy(rig.glow.emissive);
     }
 
+    // Motion pass: the hit reaction (tilt away from the hit, recoil, squash, stagger shake) on top of the pose above,
+    // and the white impact frames (counted per rendered frame). THE CHAIRMAN's tower lists on its own in its defeat
+    // (body.rotation.z): it takes the pitch, recoil and squash only.
+    e.white.tick();
+    const re = e.react;
+    re.step(dt);
+    body.rotation.x += re.pitch;
+    if (e.type !== 'chairman') {
+      body.rotation.z = (e.type === 'twinlink' && e.husk ? 0.32 : 0) + re.roll;
+      body.rotation.y = re.jitterYaw;
+    }
+    body.position.x += re.ox + re.jitterX;
+    body.position.z = re.oz;
+    const sq = re.squash;
+    if (e.type === 'slushpile') body.scale.set(body.scale.x * (1 + sq * 0.5), body.scale.y * (1 - sq), body.scale.z * (1 + sq * 0.5));
+    else body.scale.set(1 + sq * 0.5, 1 - sq, 1 + sq * 0.5);
+    if (e.hitSparkT > 0) e.hitSparkT -= dt;
+
     const roll = e.speed * dt;
     rollWheels(rig, roll);
     for (const o of rig.spinY) o.rotation.y += e.sawRate * dt * ((o.userData.dir as number) ?? 1);
@@ -1897,7 +1928,7 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       // hologram: flash on hits, flicker (a slow breath + rare hard glitches), brighter on the leash / winding up
       const u = e.holo.uniforms;
       const glitch = Math.sin(t * 23 + e.id * 3) > 0.93 ? 1 : 0;
-      u.uFlash.value = fl * 0.9;
+      u.uFlash.value = e.white.on ? 1.5 : fl * 0.9;
       u.uBoost.value = (e.held ? 0.15 : 0) + 0.12 * Math.sin(t * 5 + e.id) + glitch * 0.6 + Math.max(e.windup, e.glow) * 0.6 + (e.enraged ? 0.3 : 0) + (e.acquired > 0 ? 0.55 + 0.2 * Math.sin(t * 7) : 0);
       u.uAlpha.value = (e.held ? 0.7 : 1) * (glitch ? 0.55 : 1) * (e.freeze > 0 ? 0.6 : 1);
       u.uBase.value = e.position.y;
@@ -1977,12 +2008,184 @@ export class EnemyManager implements EnemyManagerAPI, Host {
     }
   }
 
+
+  /* ------------------------------------------------------------------ motion pass (docs/motion-pass.md 2-4) */
+
+  /** The visual side of a hit of `dmg` pushing the bot along (px, pz) (unit, away from the attacker; 0, 0 = no
+   *  direction): the body kick (enemies' HitReact spring, mass-scaled), metal sparks at the hit point, white impact
+   *  frames on smashes and the 'impact' event (the camera can read the tier). Remembers the hit for a wreck launch.
+   *  Gameplay never reads any of it. */
+  private react(e: Bot, dmg: number, px: number, pz: number, src: KillSource, deflect: boolean, opts?: DamageOpts): void {
+    if (e.fixed || e.type === 'whiteout') return;
+    const kill = e.hp <= 0 && e.type !== 'chairman';
+    const tier = impactTier({ damage: dmg, maxHp: e.maxHp, mass: e.mass, isBoss: e.isBoss, kill, source: src, ult: !!opts?.ult, direct: !!opts?.direct, deflect });
+    let dx = px;
+    let dz = pz;
+    if (dx === 0 && dz === 0) {
+      // no attacker position: knocked back from the front
+      dx = -Math.sin(e.heading);
+      dz = -Math.cos(e.heading);
+    }
+    e.hitDirX = dx;
+    e.hitDirZ = dz;
+    e.hitTier = tier;
+    e.hitAt = this.time;
+    // body-local push: local +z is world (sin h, cos h), local +x is (cos h, -sin h)
+    const h = e.heading + e.spinVis;
+    const ch = Math.cos(h);
+    const sh = Math.sin(h);
+    e.react.kick(dx * ch - dz * sh, dx * sh + dz * ch, reactStrength(dmg, e.mass) * (deflect ? 0.5 : 1), tier, bodyKickScale(settings));
+    const fx = this.ctx.fx;
+    const r = e.radius * 0.9;
+    _v.set(e.position.x - dx * r, e.groundY + e.rig.height * (e.isBoss ? 0.35 : 0.45), e.position.z - dz * r);
+    if (fx && (tier > TIER_TAP || e.hitSparkT <= 0)) {
+      e.hitSparkT = TAP_SPARK_GAP;
+      // on the face toward the attacker, flying back at it and up (hot white cooling to orange)
+      _hd.set(-dx, 0.55, -dz);
+      // bigger bots throw more (a boss hit is a shower)
+      HIT_SPARKS.count = Math.round(SPARK_COUNT[tier] * (0.8 + e.radius * 0.25));
+      HIT_SPARKS.speed = SPARK_SPEED[tier];
+      fx.sparks(_v, _hd, HIT_SPARKS);
+      // smash: a short directional streak along the push
+      if (tier >= TIER_SMASH) fx.sparks(_v, _hd.set(dx, 0.12, dz), SMASH_STREAK);
+    }
+    const frames = impactFrames(tier, settings);
+    if (frames > 0) e.white.trigger(frames);
+    const ev = IMPACT_EVENT;
+    ev.tier = tier;
+    ev.x = _v.x;
+    ev.y = _v.y;
+    ev.z = _v.z;
+    ev.dirX = dx;
+    ev.dirZ = dz;
+    ev.kill = kill;
+    ev.boss = e.isBoss;
+    ev.mine = true;
+    this.ctx.events.emit('impact', ev);
+  }
+
+  /** A killed bot's rig becomes a tumbling wreck: launched along the killing hit (or its knockback, or a small pop). */
+  private toWreck(e: Bot): void {
+    e.endAtk();
+    this.clearTele(e);
+    if (e.rig.barShow) {
+      e.rig.barShow = false;
+      this.syncBars();
+    }
+    let dx = e.hitDirX;
+    let dz = e.hitDirZ;
+    let tier = e.hitTier;
+    if (this.time - e.hitAt > HIT_MEMORY || (dx === 0 && dz === 0)) {
+      const kl = Math.hypot(e.kvx, e.kvz);
+      if (kl > 1) {
+        dx = e.kvx / kl;
+        dz = e.kvz / kl;
+        tier = TIER_HIT;
+      } else {
+        const a = Math.random() * Math.PI * 2;
+        dx = Math.sin(a);
+        dz = Math.cos(a);
+        tier = TIER_TAP;
+      }
+    }
+    this.wrecks.start(e, dx, dz, tier, e.entering || !this.inside(e));
+  }
+
+  /** The kill moment of a tumbling wreck (the big burst comes when the wreck is done): sparks, a puff, the sound. */
+  private killPop(e: Bot): void {
+    const fx = this.ctx.fx;
+    const big = e.isBoss ? 2.2 : 1;
+    _v.set(e.position.x, e.groundY + e.rig.height * 0.5, e.position.z);
+    fx.burst(_v, { color: 0xffa23a, count: Math.round(12 * big), speed: 10 * Math.sqrt(big), size: 0.1, gravity: 16, life: 0.45 });
+    fx.burst(_v, { color: 0xffffff, count: Math.round(10 * big), speed: 5 * Math.sqrt(big), size: 0.26 * big, gravity: 12, life: 0.8 });
+    fx.burst(_v, { color: 0x3a3a40, count: Math.round(5 * big), speed: 2.5, size: 0.35 * big, gravity: -3, life: 1 });
+    if (e.isBoss) {
+      fx.shake(0.7);
+      this.sfx('explosion', 0.8, 0.9, 0);
+      this.sfx('bossDefeated', 1, 1, 0);
+    } else {
+      fx.shake(clamp(0.06 + e.radius * 0.06, 0.08, 0.25));
+      this.sfx('kill', 0.9, 1.15 - e.radius * 0.15, 0.03);
+    }
+  }
+
+  /** The wreck explosion: debris chunks, colour / snow / spark bursts, fireball, scorch, smoulder, shake and impact
+   *  light, centred at (x, cy, z) over ground `gy`. `atKill`: the instant kill (old sounds); else a wreck bursting. */
+  private explode(e: Bot, x: number, cy: number, z: number, gy: number, vx: number, vz: number, atKill: boolean): void {
+    const ctx = this.ctx;
+    const fx = ctx.fx;
+    const def = e.def;
+    const h = e.rig.height;
+    this.spawnDebris(e, x, z, gy, vx, vz);
+    _v.set(x, cy, z);
+    const big = e.isBoss ? 2.2 : 1;
+    fx.burst(_v, { color: def.color, count: Math.round(18 * big + e.radius * 6), speed: 8 * Math.sqrt(big), size: 0.16 * big, gravity: 18, life: 0.9 });
+    fx.burst(_v, { color: 0xffffff, count: Math.round(22 * big), speed: 6 * Math.sqrt(big), size: 0.3 * big, gravity: 12, life: 1.0 });
+    fx.burst(_v, { color: 0xffa23a, count: Math.round(14 * big), speed: 10 * Math.sqrt(big), size: 0.1, gravity: 16, life: 0.45 });
+    fx.burst(_v, { color: 0x3a3a40, count: Math.round(8 * big), speed: 3, size: 0.4 * big, gravity: -3, life: 1.2 });
+    fx.fireball(_v, (0.6 + e.radius * 0.4) * big);
+    _v.y = gy + 0.1;
+    fx.ring(_v, e.radius * 2.5, 0xffd27a);
+    fx.scorch(_v, (1.2 + e.radius * 1.1) * big);
+    fx.smolder(_v, { scale: (0.6 + e.radius * 0.35) * big, seconds: e.isBoss ? 3 : 2.5 });
+    if (e.isBoss) {
+      fx.ring(_v, e.radius * 4.5, def.color);
+      _v.y = gy + h * 0.8;
+      fx.burst(_v, { color: def.accent, count: 50, speed: 14, size: 0.2, gravity: 14, life: 1.3 });
+      fx.burst(_v, { color: 0xffe14a, count: 40, speed: 9, size: 0.14, gravity: 6, life: 1.4 });
+      fx.shake(1.4);
+      ctx.impact.hit('bossKill', _v, 1, { stop: false });
+      this.sfx('explosion', 1, 0.8, 0);
+      if (atKill) this.sfx('bossDefeated', 1, 1, 0);
+    } else {
+      fx.shake(clamp(0.12 + e.radius * 0.12, 0.15, 0.45));
+      ctx.impact.hit('wreck', _v.set(x, cy, z), 0.6 + e.radius * 0.3, atKill ? undefined : { stop: false });
+      if (atKill) this.sfx('kill', 0.9, 1.15 - e.radius * 0.15, 0.03);
+      else this.sfx('explosion', 0.45, 1.25 - e.radius * 0.15, 0.05);
+    }
+  }
+
+  /** A wreck is done (enemies/wrecks.ts): burst it (or fizzle it out in lava), then drop and dispose the rig. */
+  private wreckDone(e: Bot, x: number, y: number, z: number, vx: number, vz: number, gy: number, sunk: boolean, silent: boolean): void {
+    this.ctx.scene.remove(e.rig.root);
+    disposeRig(e.rig);
+    if (silent) return;
+    const fx = this.ctx.fx;
+    if (sunk) {
+      _v.set(x, gy + 0.3, z);
+      fx.burst(_v, { color: 0xff6a10, count: 14, speed: 6, size: 0.12, gravity: 14, life: 0.5 });
+      fx.burst(_v, { color: 0x2a2a30, count: 6, speed: 2, size: 0.5, gravity: -3, life: 1.4 });
+      fx.fireball(_v, 0.5 + e.radius * 0.3);
+      this.sfx('burst', 0.7, 0.6, 0.05);
+      return;
+    }
+    this.explode(e, x, y, z, gy, vx, vz, false);
+  }
+
+  /** What a wreck bounces on: the deck / terrain surface under (x, z) for a point at height y, plus the snow ride on
+   *  the ground layer (where bots and debris rest). */
+  private wreckGround(x: number, z: number, y: number): number {
+    const t = this.ctx.terrain;
+    let h = 0;
+    let deck = -1;
+    if (t && t.active) {
+      h = t.decks.length ? t.heightAt(x, z, y) : t.ground(x, z);
+      deck = t.decks.length ? t.heightDeck : -1;
+    }
+    return deck >= 0 ? h : h + snowRide(this.depthFn(x, z));
+  }
+
+  /** Live tumbling wrecks (probes / debug). */
+  get wreckCount(): number {
+    return this.wrecks.live;
+  }
+
   /* ------------------------------------------------------------------ debris */
 
-  private spawnDebris(e: Bot): void {
+  /** Debris chunks of `e` round (x, z), ground `gy`, carrying a share of its velocity (vx, vz). */
+  private spawnDebris(e: Bot, x: number, z: number, gy: number, vx: number, vz: number): void {
     const mats = debrisMaterials(e.type, e.echo);
     const n = e.isBoss ? 24 : 6 + Math.round(e.radius * 3);
-    const p = e.position;
     const h = e.rig.height;
     const pow = e.isBoss ? 1.6 : 1;
     for (let i = 0; i < n; i++) {
@@ -1998,10 +2201,10 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       d.obj.scale.set(d.sx, d.sy, d.sz);
       const a = Math.random() * Math.PI * 2;
       const rr = Math.random() * e.radius * 0.8;
-      d.obj.position.set(p.x + Math.sin(a) * rr, e.groundY + 0.3 + Math.random() * h * 0.7, p.z + Math.cos(a) * rr);
+      d.obj.position.set(x + Math.sin(a) * rr, gy + 0.3 + Math.random() * h * 0.7, z + Math.cos(a) * rr);
       const sp = (3 + Math.random() * 6) * pow;
-      d.vx = Math.sin(a) * sp + e.vx * 0.3;
-      d.vz = Math.cos(a) * sp + e.vz * 0.3;
+      d.vx = Math.sin(a) * sp + vx * 0.3;
+      d.vz = Math.cos(a) * sp + vz * 0.3;
       d.vy = (5 + Math.random() * 7) * pow;
       d.rx = (Math.random() - 0.5) * 14;
       d.ry = (Math.random() - 0.5) * 14;
@@ -2085,7 +2288,8 @@ export class EnemyManager implements EnemyManagerAPI, Host {
     createRig('stormheart').root.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) chair.push(o);
     });
-    return [...debris, ...holoWarmSet(), ...chair];
+    // + the white impact frames' material (plain and instanced: fx/impactFrames.ts)
+    return [...debris, ...holoWarmSet(), ...chair, ...impactWhiteWarm()];
   }
 
   /** Write every active chunk's transform into its batch; empty batches are hidden, the rest get a fresh bounding

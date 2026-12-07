@@ -65,6 +65,9 @@ export const STYLE = {
   /** Landing speed (m/s) where a thump starts to split, and strength per m/s above it. */
   aberrThumpFrom: 9,
   aberrThump: 0.05,
+  /** Strength on the player's smash-tier hits (the motion pass's 'impact' event, tier 3), and on a boss. */
+  aberrSmash: 0.55,
+  aberrSmashBoss: 0.75,
   /** Focus blur / letterbox rates (1/s) in / out. */
   focusIn: 7,
   focusOut: 3,

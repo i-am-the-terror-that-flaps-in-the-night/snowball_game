@@ -4,6 +4,8 @@ import { ENEMIES, type EnemyDef, type EnemyType } from '../../config/enemies';
 import type { Rig } from './models';
 import type { Decal } from './decals';
 import { makeVert } from '../../world/terrainMotion';
+import { HitReact } from '../../fx/hitReact';
+import { WhiteFrames } from '../../fx/impactFrames';
 import type { GroundMaterial } from '../../world/Terrain';
 
 /** Status kinds that make a bot take extra damage (and stop moving). */
@@ -207,6 +209,18 @@ export class Bot implements EnemyHandle {
   dRing: Decal | null = null;
   dFill: Decal | null = null;
 
+  // --- motion pass (docs/motion-pass.md): hit reaction spring on rig.body, white impact frames, the last hit (a
+  // wreck launches along it)
+  readonly react: HitReact;
+  readonly white: WhiteFrames;
+  /** Push direction of the last hit (unit, away from the attacker), its impact tier and when (Host time, s). */
+  hitDirX = 0;
+  hitDirZ = 0;
+  hitTier = 0;
+  hitAt = -1;
+  /** Seconds until a light hit may throw sparks again (rapid fire). */
+  hitSparkT = 0;
+
   constructor(id: number, type: EnemyType, hpMult: number, rig: Rig) {
     this.id = id;
     this.type = type;
@@ -218,6 +232,8 @@ export class Bot implements EnemyHandle {
     this.isBoss = this.def.isBoss;
     this.rig = rig;
     this.orbitDir = Math.random() < 0.5 ? -1 : 1;
+    this.react = new HitReact().configure(this.mass, this.radius, this.isBoss);
+    this.white = new WhiteFrames(rig.root);
   }
 
   /** HUD / toast name: ECHO <NAME> for echoes. */

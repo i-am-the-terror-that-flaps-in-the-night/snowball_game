@@ -189,6 +189,7 @@ export class BrawlManager extends BrawlAI implements BrawlAPI {
   }
 
   clear(): void {
+    this.wrecks.clear();
     for (const r of this.rivals) this.disposeRival(r);
     this.rivals.length = 0;
     this.fighters.length = 0;
@@ -260,6 +261,7 @@ export class BrawlManager extends BrawlAI implements BrawlAPI {
     this.updateCocoa(dt, fighting);
     this.updateDebris(dt);
     for (const r of this.rivals) this.animate(r, dt);
+    this.wrecks.update(dt);
     this.syncBalls();
     this.lightning.update(dt);
   }

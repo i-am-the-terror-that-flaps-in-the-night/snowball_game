@@ -16,7 +16,8 @@ Code: `src/fx/cameraStyle.ts` (tuning, the shared `CAM_FX` state and pure helper
 | **Letterbox** | the same moments: black bars slide in top and bottom | overlay, every quality |
 
 The jolt is driven by the camera's own inputs (`punchFov`, `kick`, `addShake`, `thump`), so anything that already
-shakes the camera hard also splits the colours, independent of the shake slider. The slow-mo level comes from
+shakes the camera hard also splits the colours, independent of the shake slider. The player's smash-tier hits (the motion pass's `impact`
+event, tier 3: the ones that flash the victim white) split them too. The slow-mo level comes from
 `Impact.slowMoK` (hit-stops are excluded, so every small hit does not blur the screen).
 
 Cost: nothing at rest. The overlay is one full-screen triangle while lines or bars show. The colour split and blur add
