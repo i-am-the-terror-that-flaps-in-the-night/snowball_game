@@ -109,7 +109,7 @@ export class Combat implements CombatAPI {
 
   /** Visible off-scene stand-ins of hidden kit effects for every warm-up (Game.warmExtras). */
   warmMeshes(): THREE.Object3D[] {
-    return this.revenant.warmMeshes();
+    return [...this.revenant.warmMeshes(), ...this.volt.warmMeshes()];
   }
 
   /** Shader warm-up: the Inferno light as if burning (see FlameCone.flipLightForWarmup); returns the undo. */

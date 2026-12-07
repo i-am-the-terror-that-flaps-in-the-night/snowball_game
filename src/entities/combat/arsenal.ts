@@ -895,6 +895,8 @@ export class ArsenalKit extends Kit implements UltScript, VehicleKit {
     this.tickBurst(dt);
     this.tickSingFx(dt);
     this.shock.update(dt);
+    // The Mag Repulsor's wave wall (it outlives the 0.3 s cast, so it ages here, every frame, not in updateLaser).
+    this.arcs.update(dt);
     this.horizon.streaks.update(dt);
     if (st.missileDamage <= 0 || !plow || plow.dead) return;
     if (this.missileCharge < 1) this.missileCharge = Math.min(1, this.missileCharge + (st.missileCooldown > 0 ? dt / st.missileCooldown : 1));
