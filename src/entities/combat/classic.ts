@@ -93,8 +93,8 @@ const FIREBALL_KNOCK = 12;
  *  walks in. Storm dps grows with the pilot's ultimate power (stormDps), like the other ultimates, rather than
  *  with Inferno's steeper burn curve. */
 export const FIRESTORM_CHARGE = 870;
-const FIRESTORM_RADIUS = 13;
-const FIRESTORM_MULT = 3;
+const FIRESTORM_RADIUS = 14;
+const FIRESTORM_MULT = 2.85;
 const FIRESTORM_KNOCK = 18;
 const FIRE_FIELD_SECONDS = 3;
 const FIRE_FIELD_RADIUS = 10;

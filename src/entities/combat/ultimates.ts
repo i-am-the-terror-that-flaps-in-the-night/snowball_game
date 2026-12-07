@@ -15,7 +15,7 @@ const ULT_BOLT = { life: 0.5, width: 0.6, jag: 1.8, color: 0xbff0ff };
  *  nothing refills it. */
 /** ARSENAL's meter needs this much more damage against bots (its hits there are PVE_MULT x; overkill on dying bots
  *  is not counted, so it's below PVE_MULT): tuned so the SINGULARITY fills in about 20 s fresh (the faster charge asked for). */
-const PVE_ULT = 1.75;
+const PVE_ULT = 1.56;
 const ULT_CHARGE = { volt: 2700, brute: 2100, arsenal: 1200, revenant: 2000 } as const;
 /** Off-line (not the Duel) all damage and every wreck count: every hit fills the meter (the Classic / ISOTOPE meters
  *  too, not only fire / radiation), each wreck adds ULT_KILL of a full meter (a boss ULT_KILL_BOSS), and meters are
@@ -24,6 +24,10 @@ const ULT_CHARGE = { volt: 2700, brute: 2100, arsenal: 1200, revenant: 2000 } as
 export const PVE_ULT_RATE = 1;
 export const ULT_KILL = 0.015;
 export const ULT_KILL_BOSS = 0.15;
+/** Off-line, damage on a BOSS fills these meters faster (x this): their damage comes in many small single-target
+ *  hits, so on one big target they filled 2-3x slower than the Classic's (sim: VOLT-9 ~35 s, ISOTOPE / REVENANT
+ *  ~28 s against ~11 s, fresh). Crowd fights, where wrecks feed every meter, are unchanged. */
+export const BOSS_ULT_FEED: Partial<Record<string, number>> = { volt: 1.4, isotope: 1.25, revenant: 1.25 };
 const ULT_NAME = { volt: '⚡ SUPERCELL', brute: '🌍 EARTHQUAKE', arsenal: '🌀 SINGULARITY', revenant: '⚰️ THE WILD HUNT' } as const;
 /** Damage that fills an ultimate meter of base size `base` (its size on a fresh plow). Damage dealt grows with every
  *  upgrade, so the meter grows with the pilot's power and with Overclock (faster abilities, more damage): it takes

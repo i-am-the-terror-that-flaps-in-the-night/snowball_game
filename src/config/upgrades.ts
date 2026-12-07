@@ -272,7 +272,7 @@ export const FX = {
    *  burst damage (x your damage mult). */
   hauntVuln: (L: number) => 0.25 + 0.025 * soft(L, 5),
   hauntSeconds: (L: number) => 6 + 0.4 * soft(L, 5),
-  phantomDamage: (L: number) => 40 + 13 * grow(L, 5),
+  phantomDamage: (L: number) => 36 + 11.5 * grow(L, 5),
   /** Scrap Magnet (0 = not owned): field reach (m) and its slow damage per second, most scrap shards in the orbit
    *  ring, and damage per shard hit (all x your damage mult; ARSENAL's PvE bonus applies against bots). */
   scrapRadius: (L: number) => (L <= 0 ? 0 : 7 + 0.4 * soft(L, 5)),

@@ -742,6 +742,26 @@ target mid-pack, clusters high (Phase -> Grasp -> Reap and the phantom chains), 
   continuous fighting. (The sim's matrices swing hard per matchup at every tier: ARSENAL scores 96% in the mid
   movement model.)
 
+## Follow-up: crowd REVENANT, ARSENAL's PvE bonus, boss-fight meters, FIRESTORM reach
+
+Moderate fixes reasoned from the sim's report, no full sweep. The tests' invariants (tests/balance.test.ts) all hold.
+
+| change | before -> after | why |
+|---|---|---|
+| REAP on the other bots in the arc (`REAP_SPLASH_DMG`) | 100% -> 82% (nearest bot still 100%) | REVENANT's cluster DPS sat +27% / +41% / +42% over the next plow (fresh / mid / high); now about +11% / +25% / +17%, still the top crowd plow. Single target and the Duel (one pilot) unchanged. |
+| SHADE burst (`phantomDamage`) | 40 + 13/level -> 36 + 11.5 | the kill-chaining shades are crowd damage the parked sim can't see (its dummies don't die); -10% |
+| REAP in the Duel (`DUEL_REAP`) | 0.8 -> 0.86 | REVENANT was the slowest Duel killer fresh / mid (+26-27% TTK) |
+| THE WILD HUNT trample (`HUNT_TRAMPLE`) | 1.6 -> 1.7x Soul Chains | keeps its ultimate top-tier (within 10% of the best) after FIRESTORM's reach below |
+| ARSENAL `PVE_MULT` | 1.4 -> 1.25 (`PVE_ULT` 1.75 -> 1.56, same meter fill) | single target still +29% / +31% / +20%, ultimate +19-26%; now roughly +15% / +17% / +7% |
+| Boss damage feeds the meter (`BOSS_ULT_FEED`, off-line) | x1 -> VOLT-9 x1.4, ISOTOPE / REVENANT x1.25 | on one big target their meters filled in ~35 s (VOLT-9) and ~28 s against the Classic's ~11 s; now ~25 s / ~23 s. Crowd fights unchanged. (The sim's dummies aren't bosses, so its fill numbers don't show this.) |
+| FIRESTORM radius / nova multiplier | 13 m / 3 -> 14 m / 2.85 | it reached 6 of the sim's 8 spread bots (the others reach all 8); now 7. Fresh ultimate 2722 -> 2971. |
+
+Bosses (base HP, before the arena's `enemyHpMult`): BULLDOZA 650 -> 900 HP and 120 -> 140 coins (it had less
+effective HP than arena 1's FROSTBYTE: 780 vs 800, and paid less), THE DONALD 2600 -> 2200 (the twins -> DONALD step
+was 2.6x), MEGAPLOW Ω 2400 -> 2700 HP and 400 -> 480 coins (the final boss was only 5% over DONALD and paid less).
+Effective boss HP by arena is now 800 / 1080 / 1595 / 2100 (pair) / 4620 / 6480. PROTOCOL C pins its own boss HP
+(`PROTOCOL_HP`), so it is unaffected; Survival's boss waves use base HP and move the same way.
+
 ## Limits of the model
 
 - The dummies have no armour. In the game, armour comes off each hit (minimum 1), so many-small-hit weapons lose more
