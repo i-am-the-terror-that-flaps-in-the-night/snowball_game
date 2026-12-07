@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { GameContext, ImpactAPI, ImpactKind, ImpactOpts } from '../core/types';
 import { currentPreset, settings } from '../core/settings';
+import { TIER_SMASH, TIER_STOP } from './hitReact';
 
 /* Impact feel: game-wide hit-stop + slow-mo (a sim time scale read by Game.tick), directional camera punches,
  * a fixed pool of impact lights and a DOM flash / damage-vignette overlay. */
@@ -113,6 +114,11 @@ export class Impact implements ImpactAPI {
       if (enemy.isBoss && enemy.alive && damage >= 10) this.stop(KINDS.bossHit.stop);
     });
     ctx.events.on('bossDefeated', () => this.screenFlash(0.75, 0.45));
+    // Motion pass impact tiers: heavy hits get a short beat, smashes hold the white impact frames and freeze the
+    // sparks (merged into any running stop; only the player's own hits).
+    ctx.events.on('impact', ({ tier, mine, boss }) => {
+      if (mine && TIER_STOP[tier] > 0) this.stop(TIER_STOP[tier], tier >= TIER_SMASH && boss);
+    });
   }
 
   /** Quality preset (LOW): hide the pooled flash lights. Changes the scene's light count, so every lit program

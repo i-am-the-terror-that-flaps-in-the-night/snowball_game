@@ -18,6 +18,11 @@ export interface GameEvents {
    *  weapon: the finishing blow's DamageOpts.weapon (campaign / survival bots only; Brawl and the Duel never set it). */
   enemyKilled: { enemy: EnemyHandle; coins: number; source?: KillSource; inLava?: boolean; weapon?: KillWeapon };
   enemyHit: { enemy: EnemyHandle; damage: number };
+  /** Motion pass (docs/motion-pass.md): the visual strength of a hit on a bot / Brawl rival. tier 0 tap, 1 hit,
+   *  2 heavy (squash + stagger), 3 smash (white impact frames, longer hit-stop; fx/hitReact.ts impactTier). (x, y, z) =
+   *  the hit point, (dirX, dirZ) = the push (unit, away from the attacker), kill = the killing blow, mine = the
+   *  player's own hit (Brawl rival-vs-rival hits: false). Visual only; the payload object is reused: read it, don't keep it. */
+  impact: { tier: number; x: number; y: number; z: number; dirX: number; dirZ: number; kill: boolean; boss: boolean; mine: boolean };
   /** The player slammed their snowball. */
   slam: { hits: number; radius: number; position: THREE.Vector3; zoneMult?: number };
   /** The player fired their F ability (Inferno, Thunderclap, Ground Pound, Meltdown, Soul Grasp; `nuke` = ISOTOPE's NUKE). */
