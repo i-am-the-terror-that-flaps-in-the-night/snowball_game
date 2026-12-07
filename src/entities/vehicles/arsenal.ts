@@ -33,7 +33,11 @@ export interface ArsenalVehicleParts {
   metalMats: THREE.MeshStandardMaterial[];
   /** Wheels, gyro rings, hover bob and ground light rings: call once per frame. */
   update(dt: number, s: ArsenalRigState): void;
+  /** Suspension (Plow): front wheel tuck (m, + up into the arch; left = -x wheel) and counter-camber (rad). */
+  setWheelLift(left: number, right: number, camber: number): void;
 }
+/** ARSENAL front wheel centres (body space, x mirrored): the Plow's suspension reads them. */
+export const ARSENAL_WHEELS = { x: 1.24, z: 1.2 } as const;
 
 /** Front wheels: radius, width, axle position. */
 const WHEEL_R = 0.68;
@@ -603,6 +607,7 @@ export function buildArsenalVehicle({ mats: m }: VehicleBuildIn): VehicleBuild<A
   for (const sx of [-1, 1]) {
     const w = new THREE.Group();
     w.position.set(sx * WHEEL_X, WHEEL_R, WHEEL_Z);
+    w.rotation.order = 'ZYX'; // spin about the axle first, then the suspension's counter-camber
     ap.add(w);
     addMesh(tyreGeo, rubberMat, 0, 0, 0, w);
     for (let i = 0; i < 15; i++) {
@@ -927,5 +932,11 @@ export function buildArsenalVehicle({ mats: m }: VehicleBuildIn): VehicleBuild<A
     }
   };
 
-  return { group: ap, parts: { turret, gunMount: gun, minigun: rotor, muzzles: [mz, mz], laser, gyro, glowMat, metalMats: [armorMat, trimMat], update } };
+  const setWheelLift = (left: number, right: number, camber: number) => {
+    wheels[0].position.y = WHEEL_R + left;
+    wheels[1].position.y = WHEEL_R + right;
+    wheels[0].rotation.z = wheels[1].rotation.z = camber;
+  };
+
+  return { group: ap, parts: { turret, gunMount: gun, minigun: rotor, muzzles: [mz, mz], laser, gyro, glowMat, metalMats: [armorMat, trimMat], update, setWheelLift } };
 }

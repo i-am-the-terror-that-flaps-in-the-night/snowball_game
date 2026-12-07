@@ -369,6 +369,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
     }
     this.meltCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     const px = plow.position.x;
     const pz = plow.position.z;
     const R = st.meltRadius;
@@ -410,6 +411,7 @@ export class IsotopeKit extends Kit implements VehicleKit {
   private armNuke(plow: PlowAPI): void {
     this.h.crit = 0;
     this.b.events.emit('ability', { nuke: true });
+    this.b.plow?.bodyKick?.(true); // the hull kicks (suspension)
     this.nukeX = plow.position.x;
     this.nukeZ = plow.position.z;
     castOrigin(plow, this.nukeFrom);

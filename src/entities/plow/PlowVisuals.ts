@@ -22,6 +22,17 @@ import { floorTop } from '../combat/shared';
 import { followRide, rebaseRide, snowRide } from '../../world/terrainMotion';
 import { installPinstripe, type Pinstripe } from './pinstripe';
 import { GooglyEyes } from './googly';
+import { contactDy, groundClamp, suspensionTune, wheelLift, type SuspensionTune } from './suspension';
+import { kickScale } from './kick';
+import { ARSENAL_WHEELS } from '../vehicles/arsenal';
+import { REVENANT_WHEELS } from '../vehicles/revenant';
+
+/** BRUTUS track unit height (vehicles/brute.ts TRACK_H): the top run stays under the fenders while the bottom run is
+ *  held on the ground. */
+const TRACK_TOP = 0.95;
+/** Classic blade: body-space z of its lower edge, and how far it may ride up the truck while the nose dives (m). */
+const BLADE_EDGE_Z = 2.55;
+const BLADE_FLOAT = 0.22;
 
 /** STREAK underglow: radius (m) at which the snow round the hull is sampled for the ring's height. */
 const STREAK_GLOW_R = 3.4;
@@ -376,14 +387,15 @@ export abstract class PlowVisuals extends PlowBase {
     for (const o of [this.bladeSheet, this.bladeCaps, this.bladeArms, this.bladeProxy]) if (o) o.visible = on;
   }
 
-  /** Wheel instance matrices from spin / steer (the same Euler -> matrix path the wheel groups took). */
+  /** Wheel instance matrices from spin / steer, plus the suspension's tuck (up into the arch) and counter-camber
+   *  (the wheels stay upright while the body rolls): spin about the axle, then steer, then camber. */
   protected writeWheels(): void {
     const im = this.wheelMeshes[0];
     for (let i = 0; i < 4; i++) {
       if (this.wheelsOff && (i === 0 || i === 3)) _m.makeScale(0, 0, 0);
       else {
-        _e.set(this.wheelSpin[i], i < 2 ? this.wheelSteer[i] : 0, 0, 'YXZ');
-        _m.compose(_p.set(PLOW_WHEEL_POS[i][0], WHEEL_R, PLOW_WHEEL_POS[i][1]), _q.setFromEuler(_e), _one);
+        _e.set(this.wheelSpin[i], i < 2 ? this.wheelSteer[i] : 0, this.wheelCamber, 'ZYX');
+        _m.compose(_p.set(PLOW_WHEEL_POS[i][0], WHEEL_R + this.wheelLift[i], PLOW_WHEEL_POS[i][1]), _q.setFromEuler(_e), _one);
       }
       im.setMatrixAt(i, _m);
     }
@@ -582,6 +594,83 @@ export abstract class PlowVisuals extends PlowBase {
     }
   }
 
+  /** Shared wheels changed tuck / camber since the last upload. */
+  private wheelsDirty = false;
+
+  /** Wheels / tracks follow the ground under the suspended body: each shared wheel (PHANTOM's rings, ARSENAL's front
+   *  wheels) tucks up by what keeps it on the ground (within its travel; in the air they hang at full droop), and
+   *  BRUTUS's track units are sheared so the bottom run stays planted and the top run stays under the fenders. */
+  protected applyWheelTuck(t: Readonly<SuspensionTune>, h: number, p: number, r: number): void {
+    const air = this.sus.air;
+    const hang = -t.droop * air;
+    const camber = -r;
+    const kind = this.kind;
+    if (kind === 'brute') {
+      const tr = this.tracks;
+      if (!tr) return;
+      // Model -> body: x, z kept; y' = s y - dy(x, z), with the bottom (y = 0) on the ground plane under the body and
+      // the top run (y = TRACK_TOP) where it was. In the air the units hang a little.
+      const hh = h - hang;
+      const sr = Math.sin(r) * Math.cos(p);
+      const s = 1 + hh / TRACK_TOP;
+      tr.matrixAutoUpdate = false;
+      tr.matrix.set(1, 0, 0, 0, -sr * (1 - air), s, Math.sin(p) * (1 - air), -hh, 0, 0, 1, 0, 0, 0, 0, 1);
+      tr.matrixWorldNeedsUpdate = true;
+      return;
+    }
+    if (kind === 'arsenal') {
+      const w = ARSENAL_WHEELS;
+      const l = wheelLift(t, h, p, r, -w.x, w.z) * (1 - air) + hang;
+      const rr = wheelLift(t, h, p, r, w.x, w.z) * (1 - air) + hang;
+      this.arsRig.setWheelLift(l, rr, camber);
+      return;
+    }
+    const pos = kind === 'revenant' ? REVENANT_WHEELS : PLOW_WHEEL_POS;
+    const lifts = this.wheelLift;
+    let changed = Math.abs(camber - this.wheelCamber) > 1e-4;
+    for (let i = 0; i < 4; i++) {
+      const v = wheelLift(t, h, p, r, pos[i][0], pos[i][1]) * (1 - air) + hang;
+      if (Math.abs(v - lifts[i]) > 1e-4) changed = true;
+      lifts[i] = v;
+    }
+    this.wheelCamber = camber;
+    if (kind === 'revenant') this.revRig.setWheelLift(lifts, camber);
+    else if (changed) this.wheelsDirty = true;
+  }
+
+  /** Suspension back to rest (reset / respawn / wreck): body, wheel tuck, BRUTUS tracks, the floating blade. */
+  protected resetSuspension(): void {
+    this.sus.reset();
+    this.susPrimed = false;
+    this.susKick = 0;
+    this.susVy = 0;
+    this.wheelLift.fill(0);
+    this.wheelCamber = 0;
+    this.wheelsDirty = true;
+    if (this.tracks) {
+      this.tracks.matrix.identity();
+      this.tracks.matrixWorldNeedsUpdate = true;
+    }
+    this.arsRig?.setWheelLift(0, 0, 0);
+    this.revRig?.setWheelLift(this.wheelLift, 0);
+    this.bladeGroup.position.y = 0;
+  }
+
+  /** An ability / ultimate going off kicks the body (recoil + press down; `ult` = the big one). */
+  bodyKick(ult: boolean): void {
+    if (this._dead) return;
+    this.sus.kick(suspensionTune(this.kind), ult ? 1.25 : 0.5, kickScale());
+  }
+
+  /** A hit shoving the hull with world velocity (vx, vz) m/s: the body leans along the shove and springs back. */
+  protected shoveBody(vx: number, vz: number): void {
+    if (this._dead || !(Math.abs(vx) + Math.abs(vz) > 0.05)) return;
+    const s = Math.sin(this.heading);
+    const c = Math.cos(this.heading);
+    // World -> body: +Z forward (sin h, cos h), +X left (cos h, -sin h).
+    this.sus.shove(suspensionTune(this.kind), vx * c - vz * s, vx * s + vz * c, kickScale());
+  }
+
   protected updateVisuals(dt: number, turn: number, throttle: number): void {
     const ctx = this.ctx;
     const stats = this.b.stats;
@@ -644,28 +733,64 @@ export abstract class PlowVisuals extends PlowBase {
     this.object.rotation.set(this.tiltP, this.heading, this.tiltR);
     this.squash = Math.max(0, this.squash - dt * 5);
 
-    // Lean into turns, pitch with acceleration, slam rear-back / lunge, recoil kick.
-    const lean = THREE.MathUtils.clamp(turn * Math.min(1, absS / 6) * 0.07, -0.12, 0.12);
-    this.roll += (-lean - this.roll) * Math.min(1, dt * 6);
-    const acc = (this.speed - this.lastSpeed) / Math.max(dt, 1e-4);
+    // Suspension (plow/suspension.ts): a spring-damper per axis on the body. Throttle squats, braking dives, turns
+    // roll the body out (PHANTOM banks in), bumps / landings compress and rebound once; hits, slams, dashes and
+    // ultimates kick it (kickScale). The wheels / tracks stay on the ground while the body moves over them.
+    const tune = suspensionTune(this.kind);
+    const sus = this.sus;
+    const acc = dt > 0 ? (this.speed - this.lastSpeed) / dt : 0;
     this.lastSpeed = this.speed;
-    const targetPitch = THREE.MathUtils.clamp(-acc * 0.004, -0.06, 0.06);
-    this.pitch += (targetPitch - this.pitch) * Math.min(1, dt * 5);
+    // Chassis vertical acceleration on the ground (ramp toes, crests, deck steps), from the feet height.
+    let aVert = 0;
+    const fy = this.position.y;
+    if (!this.susPrimed || flying || dt <= 0) this.susVy = 0;
+    else {
+      const vy = (fy - this.susY) / dt;
+      if (!this.susAir) aVert = (vy - this.susVy) / dt;
+      this.susVy = vy;
+    }
+    this.susY = fy;
+    this.susAir = flying;
+    this.susPrimed = true;
+    // A rise in the kick timer since last frame is a new recoil (slam, dash, dash strike, wall hit, prop smash).
+    if (this.kick > this.susKick + 1e-3) sus.kick(tune, this.kick - this.susKick, kickScale());
+    sus.step(tune, dt, acc, this.speed * turn, aVert, flying);
+
+    // Slam rear-back / lunge pose (deliberate animation on top of the springs), jitter.
     const poseTarget = this.slamPhase === 1 ? -1 : this.slamPhase === 2 && this.slamT < SLAM_LUNGE * 0.7 ? 1 : 0;
     this.slamPose += (poseTarget - this.slamPose) * Math.min(1, dt * (poseTarget === 0 ? 12 : 35));
     const sp = this.slamPose;
     const poseP = sp < 0 ? 0.12 * sp : 0.07 * sp;
     const poseZ = sp < 0 ? 0.4 * sp : 0.35 * sp;
     this.kick = Math.max(0, this.kick - dt * 4);
-    const kickP = Math.sin(this.kick * Math.PI) * 0.08 * this.kick;
+    this.susKick = this.kick;
     this.jitter = Math.max(0, this.jitter - dt);
     const j = this.jitter > 0 ? this.jitter / 0.2 : 0;
     const jx = j > 0 ? (Math.random() - 0.5) * 0.14 * j : 0;
     const jz = j > 0 ? (Math.random() - 0.5) * 0.14 * j : 0;
-    this.body.rotation.set(this.pitch + poseP - kickP, 0, this.roll + jx * 0.4);
-    this.body.position.set(jx, bob + (this.whirlT >= 0 ? 0.08 : 0) - this.squash * 0.18, poseZ - kickP * 1.5 + jz);
-    // The blade rams punch out with the slam lunge (the held ball rides 0.15 m further out too; see ballCenter).
+    const pitch = sus.outPitch(tune) + poseP;
+    const roll = sus.outRoll(tune) + jx * 0.4;
+    let heave = sus.outHeave(tune) + bob + (this.whirlT >= 0 ? 0.08 : 0);
+    // On the ground the hull's terrain tilt still eases toward the surface (a nose-first touchdown, a ramp toe): that
+    // lag counts against the wheels too. No footprint corner sinks past the wheel travel: lift the body instead (a
+    // bump stop; a nose-first landing then rocks back onto its rear wheels).
+    const gp = flying ? pitch : pitch + this.tiltP - wantP;
+    const gr = flying ? roll : roll + this.tiltR - wantR;
+    const lift = groundClamp(tune, heave, gp, gr);
+    if (lift > 0) {
+      sus.bump(lift);
+      heave += lift;
+    }
+    this.pitch = pitch;
+    this.roll = roll;
+    this.body.rotation.set(pitch, 0, roll);
+    this.body.position.set(jx, sus.hoverY(tune) + heave, poseZ + jz);
+    this.applyWheelTuck(tune, heave, gp, gr);
+    // The blade rams punch out with the slam lunge (the held ball rides 0.15 m further out too; see ballCenter). The
+    // blade floats on the snow: when the nose dives it rides up the truck instead of digging in.
     this.bladeGroup.position.z = BLADE_Z - 0.1 + (sp > 0 ? 0.15 * sp : 0);
+    const bladeDy = contactDy(heave, pitch, roll, 0, BLADE_EDGE_Z);
+    this.bladeGroup.position.y = bladeDy < 0 ? Math.min(BLADE_FLOAT, -bladeDy) : 0;
 
     // Buzzsaws: always spinning, screaming faster with speed and fury; the halos grow with the spin.
     const sawsOn = this.kind === 'brute' && stats.sawDps > 0;
@@ -688,9 +813,10 @@ export abstract class PlowVisuals extends PlowBase {
     // Wheels.
     const spin = ((this.speed + this.lungeVel) * dt) / WHEEL_R;
     const st = this.b.input.steer * 0.35;
-    if (spin !== 0 || st !== this.wheelSteer[0] || st !== this.wheelSteer[1]) {
+    if (spin !== 0 || st !== this.wheelSteer[0] || st !== this.wheelSteer[1] || this.wheelsDirty) {
       for (let i = 0; i < 4; i++) this.wheelSpin[i] += spin;
       this.wheelSteer[0] = this.wheelSteer[1] = st;
+      this.wheelsDirty = false;
       this.writeWheels();
     }
     // BRUTUS: cleats crawl round the track loops (bottom run stays put on the ground, top run moves forward).

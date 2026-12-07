@@ -7,6 +7,7 @@ import { POUND_CD, POUND_DMG, POUND_KB, POUND_R, POUND_RIM_FRAC, POUND_STUN, POU
 import { RIVAL_R, SLAM_WIND, SLAM_CD, DASH_T, SHIELD_COS, KILL_CREDIT_WINDOW, clamp, pick, type Method, type Fighter, type Debris } from './shared';
 import type { Rival } from './rival';
 import { BrawlVisuals } from './BrawlVisuals';
+import { kickScale } from '../entities/plow/kick';
 
 const _v = new THREE.Vector3();
 const _v2 = new THREE.Vector3();
@@ -26,6 +27,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
     r.dashT = DASH_T;
     r.dashCd = r.s.dashCd;
     r.speed = Math.max(r.speed, 0) + r.s.dashPower;
+    r.sus.kick(r.rig.tune, 0.8, kickScale());
     this.sfx('dash', r.position.x, r.position.z, 0.8);
   }
 
@@ -56,6 +58,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
     const pz = r.position.z;
     const R = VOLT_CLAP_R;
     const dmg = VOLT_CLAP_DMG * this.dmgMult(r);
+    r.sus.kick(r.rig.tune, 0.6, kickScale());
     const seen = this.near(px, pz, 90);
     if (seen) {
       _v.set(px, 24, pz);
@@ -106,6 +109,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
    *  player is hit through combat.hitPlow (shield can't block it; i-frames / spawn protection apply). */
   protected groundPound(r: Rival): void {
     const ctx = this.ctx;
+    r.sus.land(r.rig.tune, 12, kickScale()); // the hop lands hard
     const px = r.position.x;
     const pz = r.position.z;
     const R = POUND_R;
@@ -195,6 +199,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
       const kb = (10 + 6 * br) * (r.s.avalanche ? 1.6 : 1);
       this.hitFighter(f, r.f, dmg, 'slam', nx * kb, nz * kb, kb, false, r.position.x, r.position.z);
     }
+    r.sus.kick(r.rig.tune, 1, kickScale()); // slam recoil
     // Ball shatters.
     const vol = r.ballVol;
     r.ballVol = 0;
@@ -285,6 +290,7 @@ export abstract class BrawlCombat extends BrawlVisuals {
     r.flashT = 0.12;
     r.kvx += kx / r.mass;
     r.kvz += kz / r.mass;
+    this.shoveRival(r, kx / r.mass, kz / r.mass);
     if (attacker) {
       r.f.lastHitBy = attacker;
       r.f.lastHitAt = this.time;

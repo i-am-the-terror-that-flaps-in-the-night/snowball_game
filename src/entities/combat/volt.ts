@@ -586,6 +586,7 @@ export class VoltKit extends Kit implements UltScript, VehicleKit {
     }
     this.clapCharge = 0;
     this.b.events.emit('ability', { nuke: false });
+    this.b.plow?.bodyKick?.(false); // the hull kicks (suspension)
     this.clapBacklash(plow);
     const R = st.clapRadius;
     const px = plow.position.x;

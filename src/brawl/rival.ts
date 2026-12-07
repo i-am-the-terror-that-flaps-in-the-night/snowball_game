@@ -7,6 +7,7 @@ import type { VoltRig } from './voltRival';
 import type { BruteRig } from './bruteRival';
 import type { GroundMaterial } from '../world/Terrain';
 import { makeVert } from '../world/terrainMotion';
+import { Suspension } from '../entities/plow/suspension';
 import { RIVAL_R, RIVAL_MASS, type Personality, type Mode, type Fighter, type RivalStats } from './shared';
 
 /* Snowdome Brawl: the Rival, one AI rival plow (an EnemyHandle). */
@@ -45,6 +46,17 @@ export class Rival implements EnemyHandle {
   readonly ballLocal = new THREE.Matrix4();
   wheelSpin = 0;
   lean = 0;
+  /** Body suspension (entities/plow/suspension.ts, the rig's tune): spring state, last frame's speed / heading / feet
+   *  height / vertical speed, the slam pose, and the heave applied to the body this frame. */
+  readonly sus = new Suspension();
+  lastSpeed = 0;
+  lastHeading = 0;
+  susY = 0;
+  susVy = 0;
+  susAir = false;
+  susPrimed = false;
+  slamPose = 0;
+  susH = 0;
   // terrain (world/terrainMotion.ts)
   readonly vert = makeVert();
   /** Smoothed snow ride height (m): on the visible snow top, pressed in a little (terrainMotion.snowRide). */
