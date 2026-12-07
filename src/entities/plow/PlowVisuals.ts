@@ -21,6 +21,7 @@ import type { Streak } from './assets';
 import { floorTop } from '../combat/shared';
 import { followRide, rebaseRide, snowRide } from '../../world/terrainMotion';
 import { installPinstripe, type Pinstripe } from './pinstripe';
+import { GooglyEyes } from './googly';
 
 /** STREAK underglow: radius (m) at which the snow round the hull is sampled for the ring's height. */
 const STREAK_GLOW_R = 3.4;
@@ -43,6 +44,11 @@ export abstract class PlowVisuals extends PlowBase {
   private revState: RevenantRigState = { speed: 0, phase: 0, souls: 0, tolls: 0, reap: 0, hunt: false, reapN: 0, reapSide: 1, reapBig: false, reaping: false, bigWind: 0, display: false };
   private revSpillT = 0;
   private revSpill = 0;
+  /** Paint Shop Googly Eyes (built the first time they are worn; detached when another decal is), and the squash /
+   *  jitter last frame (a rise in either is a landing / hit: the pupils jump). */
+  private googly: GooglyEyes | null = null;
+  private googlySquash = 0;
+  private googlyJitter = 0;
 
   /** Swap the paint job + parts for the selected starter plow. */
   private setKind(kind: PlowKind, snowKit = false): void {
@@ -224,7 +230,10 @@ export abstract class PlowVisuals extends PlowBase {
         for (const g of geos) g.dispose();
         this.decals = null;
       }
-      if (look.decal.style) {
+      // Googly Eyes are meshes of their own on the roof, not a decal texture.
+      if (look.decal.style === 'googly') (this.googly ??= new GooglyEyes()).attach(this.body, this.kind);
+      else this.googly?.detach();
+      if (look.decal.style && look.decal.style !== 'googly') {
         this.decals = buildDecals(this.kind, look.decal.style, this.decalMat);
         this.body.add(this.decals);
       }
@@ -256,6 +265,10 @@ export abstract class PlowVisuals extends PlowBase {
     this.object.rotation.set(0, this.heading + yaw, 0);
     this.time += dt;
     if (trail) this.emitTrail(dt, false);
+    if (this.googly?.attached) {
+      this.googly.idle(dt);
+      this.updateGoogly(dt);
+    }
     if (this.kind === 'revenant') {
       // PHANTOM on the turntable: the rig breathes, its wraith claws raised.
       const st = this.revState;
@@ -264,6 +277,17 @@ export abstract class PlowVisuals extends PlowBase {
       st.display = true;
       this.revRig.update(dt, st);
     }
+  }
+
+  /** Googly Eyes: the pupils slosh with the hull's motion and jump on landings / hits (no-op when not worn). */
+  protected updateGoogly(dt: number): void {
+    const g = this.googly;
+    if (!g?.attached) return;
+    const jolt = Math.max(0, this.squash - this.googlySquash) * 1.6 + Math.max(0, this.jitter - this.googlyJitter) * 4;
+    this.googlySquash = this.squash;
+    this.googlyJitter = this.jitter;
+    const p = this.position;
+    g.update(dt, p.x, p.y, p.z, this.object.rotation.y + this.spinAngle, jolt);
   }
 
   /** Back to the parked pose after the Paint Shop closes. */
@@ -854,5 +878,7 @@ export abstract class PlowVisuals extends PlowBase {
       this.glow.visible = false;
       this.ballWasVisible = false;
     }
+
+    this.updateGoogly(dt);
   }
 }

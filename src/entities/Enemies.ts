@@ -1118,7 +1118,15 @@ export class EnemyManager implements EnemyManagerAPI, Host {
       if (this.hunting && !e.isBoss) this.hunt(e);
       else if (this.nav && !e.isBoss) this.route(e);
       else if (this.nav && e.isBoss && (e.echo || e.type !== 'omega')) this.routeBoss(e);
+      if (e.scared > 0 && !e.isBoss) {
+        // comedy layer: running away from a huge snowball (no attack wind-ups while it panics)
+        e.desHeading = Math.atan2(e.position.x - this.ctx.plow.position.x, e.position.z - this.ctx.plow.position.z);
+        e.desSpeed = e.def.speed * 1.1;
+        e.turnRate = Math.max(e.turnRate, 5);
+        e.windup = 0;
+      }
     }
+    if (e.scared > 0) e.scared = Math.max(0, e.scared - dt);
     e.wallHit = false;
     const terr = this.ctx.terrain;
     const air = e.vert.airborne;

@@ -4,6 +4,8 @@ import { COSMETICS, COSMETIC_BY_ID, COSMETIC_SLOTS, DEFAULT_COSMETICS, cosmetics
 import {
   buyCheck, buyCosmetic, cosmeticsState, equipCosmetic, equippedLook, isOwned, lockLabel, sanitizeCosmetics, unmetReqs,
 } from '../src/meta/cosmetics';
+import { FACTORY_PAINT, GOOGLY_EYES } from '../src/entities/plowModels';
+import { PUPIL_REST_Y, stepPupil, type PupilState } from '../src/entities/plow/googly';
 
 let store: Map<string, string>;
 
@@ -218,5 +220,44 @@ describe('sanitizing saves', () => {
     expect(q.importSave(code).ok).toBe(true);
     expect(isOwned(q, decal.id)).toBe(true);
     expect(cosmeticsState(q).equipped.decal).toBe(decal.id);
+  });
+});
+
+describe('joke cosmetics', () => {
+  it('are in the catalog, in their slots, cheapest first like the rest of the shop', () => {
+    const want: [string, CosmeticSlot, string][] = [
+      ['decal_googly', 'decal', 'googly'], ['decal_student', 'decal', 'student'],
+      ['horn_duck', 'horn', 'hornDuck'], ['horn_kazoo', 'horn', 'hornKazoo'],
+      ['kill_trombone', 'kill', 'trombone'], ['kill_participation', 'kill', 'participation'],
+    ];
+    for (const [id, slot, kind] of want) {
+      const c = COSMETIC_BY_ID.get(id)!;
+      expect(c.slot).toBe(slot);
+      expect('style' in c ? c.style : (c as { sound: string }).sound).toBe(kind);
+    }
+    for (const slot of COSMETIC_SLOTS) {
+      const prices = cosmeticsInSlot(slot).map((c) => c.price);
+      expect(prices).toEqual([...prices].sort((a, b) => a - b));
+    }
+  });
+
+  it('googly eyes have a mount on every plow', () => {
+    for (const kind of Object.keys(FACTORY_PAINT) as (keyof typeof FACTORY_PAINT)[]) {
+      const m = GOOGLY_EYES[kind];
+      expect(m.r).toBeGreaterThan(0.1);
+      expect(m.sep).toBeGreaterThanOrEqual(m.r); // the two eyes don't overlap
+    }
+  });
+
+  it('googly pupils never leave the eye and settle back to the bottom', () => {
+    const s: PupilState = { x: 0, y: PUPIL_REST_Y, vx: 0, vy: 0, k: 50, c: 3.1 };
+    for (let i = 0; i < 600; i++) {
+      stepPupil(s, 1 / 120, Math.sin(i * 0.3) * 400, Math.cos(i * 0.17) * 400);
+      expect(Math.hypot(s.x, s.y)).toBeLessThanOrEqual(1 + 1e-9);
+    }
+    s.vx += 40;
+    for (let i = 0; i < 1200; i++) stepPupil(s, 1 / 120, 0, 0);
+    expect(Math.abs(s.x)).toBeLessThan(0.01);
+    expect(s.y).toBeCloseTo(PUPIL_REST_Y, 2);
   });
 });

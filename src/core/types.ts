@@ -455,6 +455,8 @@ export interface EnemyHandle {
   readonly acquired?: number;
   /** PROTOCOL C finale: a snow copy (an echo in white). */
   readonly snow?: boolean;
+  /** World height of the top of the body (comedy bubbles); absent = position.y + a default. */
+  readonly topY?: number;
 }
 
 export interface DamageOpts {
@@ -727,10 +729,14 @@ export type SoundName =
   | 'thud'
   // Paint Shop horns (slam sound cosmetics)
   | 'hornAir' | 'hornClown' | 'hornBoom' | 'hornBell' | 'hornPixel'
+  // Paint Shop joke cosmetics (rubber duck + kazoo horns, Sad Trombone + Participation Trophy kill effects)
+  | 'hornDuck' | 'hornKazoo' | 'sadTrombone' | 'politeClap'
   // Terrain / biomes (level overhaul)
   | 'jump' | 'land' | 'airSlam' | 'lavaBurn'
   // PROTOCOL C finale: the crowd digging out of the snow, roaring
-  | 'cheer';
+  | 'cheer'
+  // comedy layer: FROSTBYTE's ad jingle (a few cheerful notes when it lands a hit)
+  | 'jingle';
 
 /** Per-biome ambience loop (AudioAPI.setAmbience; ZoneDef.biome.ambience). */
 export type AmbienceKind = 'none' | 'wind' | 'lava' | 'dust' | 'factory' | 'crowd';
@@ -867,6 +873,9 @@ export interface BrawlEntry {
 
 export interface BrawlHud {
   timeLeft: number;
+  /** Brawl sim seconds since the match started (countdown included; stops while paused). Cosmetic timers such as
+   *  the lobby chat (brawl/BrawlChat.ts) run on it. */
+  clock: number;
   killTarget: number;
   /** Sorted by kills desc, then deaths asc. */
   leaderboard: BrawlEntry[];
@@ -949,6 +958,9 @@ export interface RunSummary {
   };
   /** Gear loot this run dropped (boss / Hard clear, Survival boss waves). */
   loot?: LootDrop[];
+  /** The plow was wrecked: what did it (a dry "cause of death"), an insurance claim and a Road Crew tip
+   *  (core/comedyDirector.ts wreckReport). */
+  wreck?: { cause: string; claim: string; tip: string };
   /** PROTOCOL C run: wave reached (7 on a clear), run time (s, fights only), best time, checkpoint retries used, and the
    *  wave RETRY WAVE n restarts at (null on a clear). */
   protocol?: { wave: number; time: number; bestTime: number; newBest: boolean; uses: number; checkpointWave: number | null };

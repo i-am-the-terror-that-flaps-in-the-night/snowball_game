@@ -118,7 +118,7 @@ There's no loot in the Tutorial or the Duel. Tables live in `src/config/loot.ts`
   Arc Lance: kills tagged `weapon: 'arcLance'`), **Exciting Opportunity** (The Omega Works on Hard: the PROTOCOL B
   finale; "every arena on Hard" is Glutton for Punishment) and **Q4: Total Defeat** (Hard Omega Works with 0 HP lost in the boss round,
   `runFinished.bossDamage`).
-- **🎨 Paint Shop**: 9 paints, 5 decals, 6 exhaust trails, 6 blade skins, 5 slam horns and 6 kill effects, 150–2000
+- **🎨 Paint Shop**: 9 paints, 7 decals, 6 exhaust trails, 6 blade skins, 7 slam horns and 8 kill effects, 150–2000
   coins. Purely visual and sold once for every plow; the premium items also need challenge stars or achievements.
   Hover or focus an item to preview it on the plow before buying. The purple pair: **Ghostfire** (trail, 1,800 +
   15 stars: thick violet-black smoke billowing off the back with white-violet lightning crackling inside it, a dim
@@ -126,6 +126,14 @@ There's no loot in the Tutorial or the Duel. Tables live in `src/config/loot.ts`
   spectral streak with flickering chain links) and **Soul Harvest** (kill, 2,000 + 15 achievements: the wreck's
   skull-faced soul spirals ~3.6 m up for ~1.15 s, then darts into your hull with a purple flash). Both are drawn by
   one pooled sprite batch (`fx/ghostFx.ts`, owned by Fx).
+  The joke shelf: **Student Driver** (decal, 250: a yellow "STUDENT DRIVER / PLEASE BE PATIENT" plate on the rear,
+  flanks or roof; the text is never mirrored), **Googly Eyes** (decal, 900 + 3 stars: two real 3D googly eyes on
+  the roof, with a pupil on the front and back of each so the chase camera sees them too; the pupils sag at rest,
+  slosh with the hull's acceleration and turning and jump on hits and landings: `entities/plow/googly.ts`),
+  **Rubber Duck** (horn, 300: squeak-squeak), **Kazoo** (horn, 500: a buzzy toot), **Participation Trophy** (kill,
+  250: "🏅 YOU TRIED", a small gold sparkle and a polite ding-ding golf clap) and **Sad Trombone** (kill, 450:
+  "womp womp", drooping grey flakes and a wah-wah-wah-waaah, at most one trombone every 1.2 s so a multi-kill
+  isn't a brass section).
 
 ## Old saves
 

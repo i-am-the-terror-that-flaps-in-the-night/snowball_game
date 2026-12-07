@@ -1,5 +1,6 @@
 /** Garage / upgrade shop pieces: tab table, upgrade and gear cards, the tab bar's badges and the round preview. */
 import type { GameContext, SoundName } from '../../core/types';
+import { GEAR_QUIPS } from '../../config/comedy';
 import { UPGRADE_BY_ID, type UpgradeCategory, type UpgradeDef, type UpgradeId } from '../../config/upgrades';
 import { GEAR, GEAR_MAX_LEVEL, GEAR_SLOTS, RARITY_COLOR, grantLabel, type GearDef, type GearSlot } from '../../config/gear';
 import { PLOWS } from '../../config/plows';
@@ -212,6 +213,8 @@ function buildGearCard(ui: Pick<GarageDeps, 'shop' | 'sfx'>, def: GearDef, paren
   const name = el('div', 'ss-card-name', def.name, info);
   el('span', 'ss-gear-rarity', def.rarity.toUpperCase(), name);
   el('div', 'ss-card-desc', def.description, info);
+  const quip = GEAR_QUIPS[def.id];
+  if (quip) el('div', 'ss-card-quip', quip, info);
   const lvl = el('div', 'ss-gear-lvl', '', info);
   const grants = el('div', 'ss-card-val', '', info);
   const btns = el('div', 'ss-gear-btns', undefined, root);

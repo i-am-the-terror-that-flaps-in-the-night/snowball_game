@@ -213,6 +213,11 @@
 .ss-style-swatch.ss-style-icon.ss-style-kill-avalanche { background: radial-gradient(circle at 50% 50%, #ffffff 0 18%, #bfe3ff 36%, #2b5b86 80%); }
 .ss-style-kill-avalanche .ss-style-icon-glyph { animation: ss-style-roll 2.2s ease-in-out infinite; }
 @keyframes ss-style-roll { 0% { rotate: 0deg; scale: 0.7; } 60% { rotate: 300deg; scale: 1.1; } 72% { scale: 0.35; } 100% { rotate: 360deg; scale: 0.7; } }
+/* Sad Trombone: a slumped chart on a dreary blue-grey; Participation Trophy: a polite little gold bob. */
+.ss-style-swatch.ss-style-icon.ss-style-kill-trombone { background: radial-gradient(circle at 50% 40%, #8796ab, #3a4350 80%); }
+.ss-style-kill-trombone .ss-style-icon-glyph { animation: ss-style-droop 2.6s ease-in-out infinite; }
+.ss-style-kill-participation .ss-style-icon-glyph { animation: ss-style-ghost 1.8s ease-in-out infinite; }
+@keyframes ss-style-droop { 0%, 30% { rotate: 0deg; translate: 0 0; } 70%, 100% { rotate: 14deg; translate: 0 3px; } }
 @keyframes ss-style-bolt { 0%, 62%, 80% { opacity: 0; } 64%, 74%, 84%, 88% { opacity: 1; } }
 @keyframes ss-style-ghost { 50% { opacity: 0.55; translate: 0 -3px; } }
 @keyframes ss-style-drift { 50% { opacity: 0.45; } }

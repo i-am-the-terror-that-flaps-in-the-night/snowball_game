@@ -1,0 +1,168 @@
+/* Comedy layer (fx/Bubbles.ts): emote bubbles over bots and speech bubbles for boss heckles. Positioned by a
+ * per-frame transform on the outer element; the inner element owns the pop / bob / fade animations. */
+.cm-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 19;
+  overflow: hidden;
+}
+.cm-b {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: none;
+  will-change: transform;
+}
+.cm-in {
+  position: relative;
+  transform-origin: 50% 100%;
+}
+.cm-b.live .cm-in { animation: cm-pop 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.cm-b.out .cm-in { animation: cm-out 0.28s ease-in forwards; }
+
+/* ---- emote: a round white bubble with one big emoji and a little tail */
+.cm-emote .cm-in {
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -54px;
+  border-radius: 50%;
+  background: #fffdf6;
+  border: 3px solid #1b2340;
+  box-shadow: 0 4px 0 rgba(27, 35, 64, 0.55), 0 0 10px rgba(0, 0, 0, 0.25);
+  display: grid;
+  place-items: center;
+  font-size: 26px;
+  line-height: 1;
+}
+.cm-emote .cm-in::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 12px;
+  height: 12px;
+  margin-left: -4px;
+  background: #fffdf6;
+  border-right: 3px solid #1b2340;
+  border-bottom: 3px solid #1b2340;
+  transform: rotate(45deg) skew(8deg, 8deg);
+  border-bottom-right-radius: 3px;
+}
+.cm-emote .cm-face { display: block; }
+.cm-b.live.cm-emote .cm-face { animation: cm-wiggle 0.9s ease-in-out 0.3s infinite; }
+.cm-emote.word .cm-in {
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  padding: 4px 9px 3px;
+  margin-left: 0;
+  transform: translateX(-50%);
+  font-family: var(--display, "Big Shoulders Display", Impact, "Arial Narrow", sans-serif);
+  font-weight: 900;
+  font-size: 17px;
+  letter-spacing: 0.04em;
+  color: #1b2340;
+  white-space: nowrap;
+}
+.cm-emote.word .cm-in { animation: none; }
+.cm-b.live.cm-emote.word .cm-in { animation: cm-pop-x 0.32s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.cm-b.out.cm-emote.word .cm-in { animation: cm-out-x 0.28s ease-in forwards; }
+
+/* ---- speech: a boss heckle (name tag + line), coloured by the boss */
+.cm-say .cm-in {
+  --c: #ffd24a;
+  max-width: min(320px, 62vw);
+  margin-top: -14px;
+  transform: translateX(-50%);
+  padding: 7px 12px 8px;
+  border-radius: 14px;
+  background: #fffdf6;
+  border: 3px solid #1b2340;
+  box-shadow: 0 5px 0 rgba(27, 35, 64, 0.55), 0 0 14px rgba(0, 0, 0, 0.3);
+  font-family: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.22;
+  color: #1b2340;
+  text-align: left;
+  width: max-content;
+  translate: 0 -100%;
+}
+.cm-say .cm-in::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: -11px;
+  width: 14px;
+  height: 14px;
+  margin-left: -7px;
+  background: #fffdf6;
+  border-right: 3px solid #1b2340;
+  border-bottom: 3px solid #1b2340;
+  transform: rotate(45deg);
+}
+.cm-say .cm-who {
+  display: block;
+  font-family: var(--display, "Big Shoulders Display", Impact, "Arial Narrow", sans-serif);
+  font-weight: 900;
+  font-size: 12px;
+  letter-spacing: 0.12em;
+  color: var(--c);
+  -webkit-text-stroke: 0.6px #1b2340;
+  paint-order: stroke fill;
+  margin-bottom: 1px;
+}
+.cm-b.live.cm-say .cm-in { animation: cm-pop-x 0.34s cubic-bezier(0.2, 1.6, 0.4, 1) both; }
+.cm-b.out.cm-say .cm-in { animation: cm-out-x 0.3s ease-in forwards; }
+/* off-screen speaker: clamped to the edge, the tail hidden, a small arrow towards them */
+.cm-say.edge .cm-in::after { display: none; }
+.cm-say.edge .cm-who::before { content: attr(data-arrow) ' '; }
+/* styles per speaker voice */
+.cm-say.ad .cm-in { background: #f3ecff; border-color: #3a1a7a; color: #2a1056; }
+.cm-say.ad .cm-in::after { background: #f3ecff; border-color: #3a1a7a; }
+.cm-say.gps .cm-in { background: #10161f; color: #7ff0ff; border-color: #2a3a4f; font-family: "Courier New", ui-monospace, monospace; font-weight: 700; }
+.cm-say.gps .cm-in::after { background: #10161f; border-color: #2a3a4f; }
+.cm-say.grump .cm-in { background: #fff3cf; }
+.cm-say.grump .cm-in::after { background: #fff3cf; }
+
+@keyframes cm-pop { 0% { transform: scale(0.2); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes cm-out { 0% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.6) translateY(-8px); opacity: 0; } }
+@keyframes cm-pop-x { 0% { transform: translateX(-50%) scale(0.3); opacity: 0; } 100% { transform: translateX(-50%) scale(1); opacity: 1; } }
+@keyframes cm-out-x { 0% { transform: translateX(-50%) scale(1); opacity: 1; } 100% { transform: translateX(-50%) scale(0.7) translateY(-8px); opacity: 0; } }
+@keyframes cm-wiggle { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-9deg); } 75% { transform: rotate(9deg); } }
+
+/* ---- the leaflet a Scrapper slaps onto your windscreen */
+.cm-leaflet {
+  position: absolute;
+  width: min(250px, 46vw);
+  padding: 14px 16px 12px;
+  background: #fbf7ea;
+  color: #2a1056;
+  border: 1px solid #d9d0b4;
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  font-family: "Chakra Petch", "Segoe UI", system-ui, sans-serif;
+  text-align: center;
+  animation: cm-slap 2.6s cubic-bezier(0.2, 1.3, 0.4, 1) forwards;
+}
+.cm-leaflet b { display: block; font-family: var(--display, "Big Shoulders Display", Impact, sans-serif); font-weight: 900; font-size: 26px; letter-spacing: 0.04em; line-height: 1; color: #6a2bd9; }
+.cm-leaflet i { display: block; font-size: 13px; margin: 6px 0 8px; font-style: normal; font-weight: 700; }
+.cm-leaflet small { display: block; font-size: 10px; opacity: 0.7; }
+.cm-leaflet .cm-omega { position: absolute; right: 8px; top: 4px; font-size: 22px; color: #ff1744; font-weight: 900; }
+@keyframes cm-slap {
+  0% { transform: translate(var(--fx), 40vh) rotate(var(--r0)) scale(1.8); opacity: 0; }
+  12% { transform: translate(0, 0) rotate(var(--r)) scale(1); opacity: 1; }
+  16% { transform: translate(0, 0) rotate(var(--r)) scale(1.04); }
+  20% { transform: translate(0, 0) rotate(var(--r)) scale(1); }
+  70% { transform: translate(0, 6px) rotate(var(--r)); opacity: 1; }
+  100% { transform: translate(var(--fx), 110vh) rotate(calc(var(--r) * -3)); opacity: 0.9; }
+}
+
+@media (max-width: 640px) {
+  .cm-say .cm-in { font-size: 13px; padding: 5px 9px 6px; }
+  .cm-emote .cm-in { width: 36px; height: 36px; margin-left: -18px; margin-top: -46px; font-size: 21px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cm-b.live .cm-in, .cm-b.live.cm-emote .cm-face { animation: none; }
+}

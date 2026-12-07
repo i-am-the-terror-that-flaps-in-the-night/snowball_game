@@ -26,7 +26,8 @@ export interface GameEvents {
   plowRush: { hits: number };
   /** One slam / whirl hit `count` (>= 3) bots. */
   strike: { count: number; position: THREE.Vector3 };
-  plowDamaged: { amount: number; blocked: number };
+  /** attacker: the bot / boss that landed it (Combat.hitPlow callers that name one); cause 'lava': the plow's own lava burn. */
+  plowDamaged: { amount: number; blocked: number; attacker?: EnemyHandle; cause?: 'lava' };
   plowDestroyed: Record<string, never>;
   /** The player's plow left the ground at speed (m/s) and has been in the air long enough to count as a jump. */
   plowLaunched: { x: number; z: number; speed: number };

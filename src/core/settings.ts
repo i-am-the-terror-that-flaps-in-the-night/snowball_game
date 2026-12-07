@@ -116,12 +116,14 @@ export interface Settings {
   timeOfDay: TimeOfDay;
   /** Debug: the performance readout (FPS, draw calls, triangles, shader programs; ui/perfHud.ts). Also on with ?debug. */
   perfHud: boolean;
+  /** Comedy layer: bot emote bubbles, boss heckles and the other in-fight gags (core/comedyDirector.ts). Purely cosmetic. */
+  comedy: boolean;
 }
 
 export type TimeOfDay = 'day' | 'night' | 'auto';
 
 function defaults(): Settings {
-  return { master: 1, music: 1, sfx: 1, shake: 1, reduceShake: false, quality: 'high', reduceFlash: false, bloom: true, ultCam: true, snowKit: {}, keys: {}, speedLimit: 1, steerAssist: true, speedFov: true, timeOfDay: 'day', perfHud: false };
+  return { master: 1, music: 1, sfx: 1, shake: 1, reduceShake: false, quality: 'high', reduceFlash: false, bloom: true, ultCam: true, snowKit: {}, keys: {}, speedLimit: 1, steerAssist: true, speedFov: true, timeOfDay: 'day', perfHud: false, comedy: true };
 }
 
 const clamp01 = (v: unknown, d: number) => (typeof v === 'number' && isFinite(v) ? Math.min(1, Math.max(0, v)) : d);
@@ -156,6 +158,7 @@ function load(): Settings {
       speedFov: p.speedFov !== false,
       timeOfDay: p.timeOfDay === 'night' || p.timeOfDay === 'auto' ? p.timeOfDay : 'day',
       perfHud: p.perfHud === true,
+      comedy: p.comedy !== false,
     };
   } catch {
     return d;

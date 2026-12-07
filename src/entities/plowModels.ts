@@ -584,7 +584,12 @@ const DECAL_CANVAS: Record<DecalStyle, [number, number]> = {
   snowflake: [128, 128],
   checker: [64, 32],
   skull: [128, 128],
+  googly: [128, 128], // shop swatch only (in game the eyes are meshes: entities/plow/googly.ts)
+  student: [256, 128],
 };
+
+/** The Student Driver sign's width / height. */
+const PLATE_ASPECT = 2;
 
 /** Draw a decal onto a 2D canvas of any size (also used for the Paint Shop swatches). Transparent background. */
 export function drawDecal(g: CanvasRenderingContext2D, style: DecalStyle, w: number, h: number): void {
@@ -751,6 +756,78 @@ export function drawDecal(g: CanvasRenderingContext2D, style: DecalStyle, w: num
     g.fill();
     g.fillRect(50, 79, 28, 3);
     for (const x of [55, 62, 69, 76]) g.fillRect(x - 1, 79, 2, 9);
+  } else if (style === 'googly') {
+    // Two googly eyes: clear-domed white discs with a dark rim, the loose pupils settled wherever they fell.
+    const r = Math.min(w / 4.4, h / 2.4);
+    const cy = h / 2;
+    const eyes: [number, number, number][] = [
+      // centre x, pupil angle, pupil travel (fractions of r)
+      [w / 2 - r * 1.08, 2.2, 0.42],
+      [w / 2 + r * 1.08, 0.9, 0.36],
+    ];
+    for (const [cx, a, d] of eyes) {
+      g.beginPath();
+      g.arc(cx, cy, r, 0, Math.PI * 2);
+      g.fillStyle = '#ffffff';
+      g.fill();
+      g.lineWidth = Math.max(2, r * 0.13);
+      g.strokeStyle = '#2a2d33';
+      g.stroke();
+      g.beginPath();
+      g.arc(cx + Math.cos(a) * r * d, cy + Math.sin(a) * r * d, r * 0.5, 0, Math.PI * 2);
+      g.fillStyle = INK;
+      g.fill();
+      // Dome glint.
+      g.beginPath();
+      g.arc(cx, cy, r * 0.78, Math.PI * 1.08, Math.PI * 1.42);
+      g.lineWidth = Math.max(1.5, r * 0.11);
+      g.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+      g.stroke();
+    }
+  } else if (style === 'student') {
+    // STUDENT DRIVER plate (2:1, centred in any canvas): yellow, black keyline, bold red text, a small plea below.
+    let pw = w;
+    let ph = w / PLATE_ASPECT;
+    if (ph > h) {
+      ph = h;
+      pw = h * PLATE_ASPECT;
+    }
+    g.translate((w - pw) / 2, (h - ph) / 2);
+    const s = pw / 256;
+    g.scale(s, s);
+    const rr = (x: number, y: number, ww: number, hh: number, r: number) => {
+      g.beginPath();
+      g.moveTo(x + r, y);
+      g.arcTo(x + ww, y, x + ww, y + hh, r);
+      g.arcTo(x + ww, y + hh, x, y + hh, r);
+      g.arcTo(x, y + hh, x, y, r);
+      g.arcTo(x, y, x + ww, y, r);
+      g.closePath();
+    };
+    rr(3, 3, 250, 122, 16);
+    g.fillStyle = '#ffd21f';
+    g.fill();
+    g.lineWidth = 6;
+    g.strokeStyle = INK;
+    g.stroke();
+    rr(12, 12, 232, 104, 9);
+    g.lineWidth = 3;
+    g.stroke();
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#d0141f';
+    // Text shrinks to fit when the fallback font runs wide.
+    const fit = (text: string, y: number, weight: number, px: number, maxW: number, face: string) => {
+      g.font = `${weight} ${px}px ${face}`;
+      const m = g.measureText(text).width;
+      if (m > maxW) g.font = `${weight} ${Math.floor((px * maxW) / m)}px ${face}`;
+      g.fillText(text, 128, y);
+    };
+    const heavy = '"Arial Black", Impact, sans-serif';
+    fit('STUDENT', 39, 900, 40, 214, heavy);
+    fit('DRIVER', 76, 900, 40, 214, heavy);
+    g.fillStyle = INK;
+    fit('PLEASE BE PATIENT', 103, 700, 15, 200, 'Arial, sans-serif');
   }
   g.restore();
 }
@@ -774,9 +851,12 @@ function getDecalTexture(style: DecalStyle): THREE.CanvasTexture {
 }
 
 /** Where a decal style goes on a plow: stripes run along top surfaces, flames down the flanks, emblems sit on a few
- *  big panels, checker bands wrap the sides and rear. */
-type DecalTag = 'stripe' | 'flame' | 'emblem' | 'band';
-const DECAL_TAG: Record<DecalStyle, DecalTag> = { stripes: 'stripe', flames: 'flame', snowflake: 'emblem', checker: 'band', skull: 'emblem' };
+ *  big panels, checker bands wrap the sides and rear, sign plates (Student Driver) go on the rear / flanks / roof with
+ *  their text never mirrored, and 'eyes' (Googly Eyes) are meshes at GOOGLY_EYES instead of a decal spot. */
+type DecalTag = 'stripe' | 'flame' | 'emblem' | 'band' | 'plate' | 'eyes';
+const DECAL_TAG: Record<DecalStyle, DecalTag> = {
+  stripes: 'stripe', flames: 'flame', snowflake: 'emblem', checker: 'band', skull: 'emblem', googly: 'eyes', student: 'plate',
+};
 
 interface DecalSpot {
   /** 'top' faces +Y (size = length along Z, width along X); 'side' faces +X and is mirrored to -X (length, height);
@@ -796,37 +876,37 @@ interface DecalSpot {
 /** Decal spots on each starter plow's bodywork (model-local coordinates; see the builders above + Plow.ts). */
 const DECAL_SPOTS: Record<PlowKind, readonly DecalSpot[]> = {
   arsenal: [
-    { face: 'top', at: [0, 2.11, -0.86], size: [1.2, 0.56], tags: ['stripe', 'band', 'emblem'], emblem: 0.5 }, // roof behind the turret
-    { face: 'side', at: [0.96, 1.56, -0.45], size: [1.9, 0.3], tags: ['band', 'stripe', 'flame'] }, // upper side armour plate (bolted)
+    { face: 'top', at: [0, 2.11, -0.86], size: [1.2, 0.56], tags: ['stripe', 'band', 'emblem', 'plate'], emblem: 0.5 }, // roof behind the turret
+    { face: 'side', at: [0.96, 1.56, -0.45], size: [1.9, 0.3], tags: ['band', 'stripe', 'flame', 'plate'] }, // upper side armour plate (bolted)
   ],
   classic: [
     { face: 'top', at: [0, 1.517, 1.45], size: [0.6, 1.1], tags: ['stripe', 'flame'], tilt: 0.05 }, // crowned hood (behind the scoop)
     { face: 'top', at: [0, 2.29, 0.2], size: [0.6, 1.6], tags: ['stripe', 'emblem'], emblem: 0.58 }, // flat of the cab roof
-    { face: 'side', at: [0.97, 1.64, -1.25], size: [1.26, 0.56], tags: ['flame', 'emblem', 'stripe'], emblem: 0.52 }, // spreader body flank
+    { face: 'side', at: [0.97, 1.64, -1.25], size: [1.26, 0.56], tags: ['flame', 'emblem', 'stripe', 'plate'], emblem: 0.52 }, // spreader body flank
     { face: 'side', at: [0.97, 1.9, -1.25], size: [1.26, 0.12], tags: ['band'] },
     { face: 'side', at: [0.98, 1.2, 0.47], size: [0.9, 0.5], tags: ['flame', 'band', 'stripe'] }, // cab door
     { face: 'side', at: [0.78, 1.27, 1.45], size: [0.6, 0.2], tags: ['flame'] }, // hood flank (above the wheel-arch flare)
-    { face: 'rear', at: [0, 1.62, -2.055], size: [0.6, 0.6], tags: ['emblem'], emblem: 0.48 }, // bulged tailgate
+    { face: 'rear', at: [0, 1.62, -2.055], size: [0.6, 0.6], tags: ['emblem', 'plate'], emblem: 0.48 }, // bulged tailgate
     { face: 'rear', at: [0, 1.93, -2.045], size: [1.7, 0.1], tags: ['band'] },
   ],
   volt: [
     { face: 'top', at: [0, 1.222, 1.45], size: [0.3, 1.3], tags: ['stripe', 'flame', 'band'] }, // front deck, ahead of the head
     { face: 'top', at: [0, 1.505, 1.0], size: [0.26, 0.6], tags: ['emblem', 'stripe'], emblem: 0.26 }, // instrument head roof
-    { face: 'top', at: [0, 1.222, -1.15], size: [0.5, 0.6], tags: ['stripe', 'emblem', 'band'], emblem: 0.42 }, // rear deck, between the hatches
+    { face: 'top', at: [0, 1.222, -1.15], size: [0.5, 0.6], tags: ['stripe', 'emblem', 'band', 'plate'], emblem: 0.42 }, // rear deck, between the hatches
     { face: 'side', at: [0.95, 1.095, -0.15], size: [2.6, 0.12], tags: ['flame', 'band', 'stripe'] }, // deck flank
-    { face: 'rear', at: [0, 1.37, -1.83], size: [0.95, 0.22], tags: ['band', 'emblem'], emblem: 0.2 }, // transformer box
+    { face: 'rear', at: [0, 1.37, -1.83], size: [0.95, 0.22], tags: ['band', 'emblem', 'plate'], emblem: 0.2 }, // transformer box
   ],
   brute: [
     { face: 'top', at: [0, 2.585, 0.66], size: [0.6, 0.8], tags: ['stripe', 'emblem'], emblem: 0.5 }, // head roof
     { face: 'top', at: [0, 2.66, -0.25], size: [1.0, 0.7], tags: ['stripe', 'band', 'emblem'], emblem: 0.62 }, // torso roof
     { face: 'top', at: [0, 1.28, 1.08], size: [0.7, 1.2], tags: ['stripe', 'flame'] }, // front deck
     { face: 'top', at: [1.18, 1.06, -0.35], size: [1.5, 0.56], tags: ['flame', 'stripe', 'band'], pair: true }, // track guards
-    { face: 'side', at: [0.8, 2.15, -1.24], size: [0.56, 0.22], tags: ['band', 'stripe', 'flame'] }, // engine flank
-    { face: 'rear', at: [0, 1.45, -1.95], size: [1.6, 0.8], tags: ['emblem'], emblem: 0.66 }, // counterweight
+    { face: 'side', at: [0.8, 2.15, -1.24], size: [0.56, 0.22], tags: ['band', 'stripe', 'flame', 'plate'] }, // engine flank
+    { face: 'rear', at: [0, 1.45, -1.95], size: [1.6, 0.8], tags: ['emblem', 'plate'], emblem: 0.66 }, // counterweight
     { face: 'rear', at: [0, 1.84, -1.95], size: [1.5, 0.13], tags: ['band'] },
   ],
   isotope: [
-    { face: 'top', at: [0, 2.275, 1.08], size: [0.7, 1.5], tags: ['stripe', 'emblem', 'band'], emblem: 0.62 }, // cab roof cap
+    { face: 'top', at: [0, 2.275, 1.08], size: [0.7, 1.5], tags: ['stripe', 'emblem', 'band', 'plate'], emblem: 0.62 }, // cab roof cap
     { face: 'top', at: [0, 1.32, 1.55], size: [0.95, 1.84], tags: ['stripe', 'flame', 'emblem'], emblem: 0.8 }, // nose
     { face: 'side', at: [1.0, 1.45, -0.45], size: [2.7, 0.14], tags: ['band', 'stripe', 'flame'] }, // hull flank
     { face: 'side', at: [0.83, 1.69, 1.05], size: [0.8, 0.12], tags: ['flame', 'band', 'stripe'] }, // cab flank, under the side window
@@ -834,9 +914,20 @@ const DECAL_SPOTS: Record<PlowKind, readonly DecalSpot[]> = {
   revenant: [
     { face: 'top', at: [0, 1.985, -0.8], size: [0.9, 0.7], tags: ['stripe', 'band'] }, // canopy crown (behind the beacon), split by the ridge
     { face: 'top', at: [0, 1.265, 1.85], size: [1.0, 1.1], tags: ['stripe', 'flame', 'emblem'], emblem: 0.75, tilt: 0.21 }, // hood plates
-    { face: 'side', at: [0.96, 1.08, -1.0], size: [2.2, 0.32], tags: ['flame', 'band', 'stripe', 'emblem'], emblem: 0.34 }, // lower flank
-    { face: 'rear', at: [0, 1.0, -2.64], size: [1.4, 0.3], tags: ['band', 'emblem'], emblem: 0.28 }, // tail
+    { face: 'side', at: [0.96, 1.08, -1.0], size: [2.2, 0.32], tags: ['flame', 'band', 'stripe', 'emblem', 'plate'], emblem: 0.34 }, // lower flank
+    { face: 'rear', at: [0, 1.0, -2.64], size: [1.4, 0.3], tags: ['band', 'emblem', 'plate'], emblem: 0.28 }, // tail
   ],
+};
+
+/** Googly Eyes mount per plow (model-local, under the body): `at` = the roof point midway between the eyes, `r` =
+ *  eyeball radius (m), `sep` = half the distance between the eye centres. Built by entities/plow/googly.ts. */
+export const GOOGLY_EYES: Readonly<Record<PlowKind, { at: readonly [number, number, number]; r: number; sep: number }>> = {
+  classic: { at: [0, 2.29, 0.3], r: 0.24, sep: 0.4 }, // cab roof, either side of the beacon
+  volt: { at: [0, 1.505, 1.0], r: 0.21, sep: 0.27 }, // instrument head (wide of the coil, so they show from behind)
+  brute: { at: [0, 2.585, 0.66], r: 0.26, sep: 0.31 }, // head roof
+  isotope: { at: [0, 2.275, 1.1], r: 0.24, sep: 0.34 }, // cab roof cap
+  arsenal: { at: [0, 2.11, -0.86], r: 0.19, sep: 0.22 }, // roof behind the turret
+  revenant: { at: [0, 1.985, -0.6], r: 0.2, sep: 0.26 }, // canopy crown
 };
 
 /** Gap between a decal and the panel under it (plus polygon offset) so it never z-fights. */
@@ -855,9 +946,17 @@ export function buildDecals(kind: PlowKind, style: DecalStyle, mat: THREE.MeshSt
   for (const spot of DECAL_SPOTS[kind]) {
     if (!spot.tags.includes(tag)) continue;
     const emblem = tag === 'emblem';
+    const plate = tag === 'plate';
     const [a, b] = spot.size;
-    const w = emblem ? (spot.emblem ?? Math.min(a, b) * 0.9) : a;
-    const h = emblem ? w : b;
+    let w = emblem ? (spot.emblem ?? Math.min(a, b) * 0.9) : a;
+    let h = emblem ? w : b;
+    if (plate) {
+      // The sign keeps its aspect, fitted inside the panel (on a roof it stands upright to the chase camera, so its
+      // width runs across the plow).
+      const [aw, ah] = spot.face === 'top' ? [b, a] : [a, b];
+      w = Math.min(aw * 0.92, ah * 0.92 * PLATE_ASPECT);
+      h = w / PLATE_ASPECT;
+    }
     const geo = new THREE.PlaneGeometry(w, h);
     if (tag === 'band') {
       // Tile the checker along the length so the squares stay square.
@@ -874,13 +973,14 @@ export function buildDecals(kind: PlowKind, style: DecalStyle, mat: THREE.MeshSt
       m.receiveShadow = true;
       if (spot.face === 'top') {
         // Long decals: u runs front -> back. Emblems: upright when seen from the chase camera behind the plow.
-        m.rotation.set(-Math.PI / 2, 0, emblem ? Math.PI : Math.PI / 2);
+        m.rotation.set(-Math.PI / 2, 0, emblem || plate ? Math.PI : Math.PI / 2);
         m.position.y = DECAL_LIFT;
       } else if (spot.face === 'side') {
-        // u runs front -> back on both flanks (the -X copy is mirrored so flames still lick backwards).
+        // u runs front -> back on both flanks (the -X copy is mirrored so flames still lick backwards). Text is never
+        // mirrored: unmirrored, each flank's copy reads left to right from outside.
         m.rotation.y = (Math.PI / 2) * sx;
         m.position.x = DECAL_LIFT * sx;
-        if (sx < 0) m.scale.x = -1;
+        if (sx < 0 && !plate) m.scale.x = -1;
       } else {
         m.rotation.y = Math.PI;
         m.position.z = -DECAL_LIFT;

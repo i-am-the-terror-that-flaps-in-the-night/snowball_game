@@ -2,6 +2,7 @@ import './fonts.css';
 import { announceOnce, freshGarage, garageUnlocks } from './unlocks';
 import './ui.css';
 import './brawl.css';
+import { TIPS } from '../config/comedy';
 import './challenges.css';
 import type { BrawlResult, GameContext, HudState, RunSummary, SoundName, SurvivalShopOpts, UIAPI, UIHandlers } from '../core/types';
 import { SHOP_UPGRADES, type UpgradeCategory, type UpgradeId } from '../config/upgrades';
@@ -110,6 +111,7 @@ export class UI implements UIAPI {
   /** Online duel overlays (lobby, garage strip, HUD, banners, result). */
   readonly duel: DuelUI;
   private pauseSub!: HTMLElement;
+  private pauseTip!: HTMLElement;
   private pauseQuit!: HTMLButtonElement;
 
   // result
@@ -822,6 +824,7 @@ export class UI implements UIAPI {
     this.muteBtns.push(mute);
     this.btn('⚙ SETTINGS', 'ss-ice', () => this.settings.open(), btns, null);
     this.pauseQuit = this.btn('⏏ QUIT TO MENU', 'ss-ice ss-danger', () => this.handlers.onQuitToMenu(), btns);
+    this.pauseTip = el('div', 'ss-pause-tip', '', panel);
     this.controlsList(panel).classList.add('compact');
     this.refreshMute();
   }
@@ -951,6 +954,7 @@ export class UI implements UIAPI {
     this.refreshMute();
     // Online duel: the match keeps running behind the menu.
     this.pauseSub.textContent = duel ? 'Online duel: the match is still running! Your plow is idling.' : 'The bots are politely idling their engines.';
+    this.pauseTip.textContent = duel ? '' : `💡 Tip: ${TIPS[(Math.random() * TIPS.length) | 0]}`;
     this.pauseQuit.innerHTML = duel ? '⏏ LEAVE DUEL' : '⏏ QUIT TO MENU';
     this.show('pause');
   }

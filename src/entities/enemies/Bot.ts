@@ -69,6 +69,10 @@ export class Bot implements EnemyHandle {
   get vy(): number {
     return this.vert.vy;
   }
+  /** World height of the top of the rig (comedy bubbles sit on it). */
+  get topY(): number {
+    return this.groundY + this.rig.height;
+  }
   get deck(): number {
     return this.vert.deck;
   }
@@ -98,6 +102,9 @@ export class Bot implements EnemyHandle {
   flags = 0;
   /** Seconds since the AI last saw the plow alive (taunt mode when plow dead). */
   taunt = 0;
+  /** Comedy layer (core/comedyDirector.ts): seconds left running away from the player's huge snowball (small minions
+   *  only; EnemyManager.step steers it away). */
+  scared = 0;
 
   // --- attack window (contact damage only while active)
   atk = false;

@@ -10,6 +10,11 @@ import type { Lightning } from './Lightning';
 /* Constant FX options for per-frame / per-hit paths (hoisted so they are not rebuilt per call; never mutated). */
 const EMIT_KILL_FX_BURST = { color: 0xffffff, count: 8, speed: 4, size: 0.12, gravity: 0, life: 0.5 };
 const EMIT_KILL_FX_BURST_2 = { color: 0x9fe8ff, count: 26, speed: 10, size: 0.14, gravity: 10, life: 0.5 };
+/** Sad Trombone: slow grey bits that sag off the wreck (low speed, light gravity, long life). */
+const TROMBONE_DROOP = { color: 0x8a9099, count: 2, speed: 0.5, size: 0.2, gravity: 1.3, life: 2.2 };
+/** At most one sad trombone per this many ms (the visual still plays on every kill). */
+const TROMBONE_GAP_MS = 1200;
+let lastTrombone = -Infinity;
 
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
@@ -84,6 +89,29 @@ export function emitKillFx(ctx: GameContext, kill: KillDef, at: THREE.Vector3, p
       else for (const col of c) fx.burst(_p, { color: col, count: 10, speed: 5, size: 0.25, gravity: 6, life: 1.2 });
       break;
     }
+    case 'trombone': {
+      // "womp womp": a muted-blue label, a few grey flakes drooping slowly off the wreck, and the sad trombone
+      // (throttled: a multi-kill gets one trombone, not a brass section).
+      fx.floatText(_p, 'womp womp', '#7f95b3', 1);
+      for (let i = 0; i < 5; i++) {
+        _q.set(at.x + (Math.random() - 0.5) * 1.6, at.y + 1.6 + Math.random() * 0.6, at.z + (Math.random() - 0.5) * 1.6);
+        fx.burst(_q, TROMBONE_DROOP);
+      }
+      const now = performance.now();
+      if (now - lastTrombone >= TROMBONE_GAP_MS) {
+        lastTrombone = now;
+        ctx.audio.play('sadTrombone', { volume: 0.6 });
+      }
+      break;
+    }
+    case 'participation':
+      // A polite award: a small gold sparkle, the label and a golf clap.
+      fx.floatText(_p, '🏅 YOU TRIED', '#ffd23a', 1);
+      for (const col of c) fx.burst(_p, { color: col, count: 5, speed: 3, size: 0.1, gravity: 2, life: 0.55 });
+      _q.set(at.x, 0.05, at.z);
+      fx.ring(_q, 1.6, 0xffd23a);
+      ctx.audio.play('politeClap', { volume: 0.7 });
+      break;
     default:
       break;
   }
