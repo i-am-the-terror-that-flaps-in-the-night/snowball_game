@@ -757,6 +757,9 @@ export class Game {
     ctx.ui.hideOverlays();
     ctx.ui.setHudVisible(true);
     ctx.ui.toast(this.survival.title, 'big');
+    // Garage scaling (SurvivalManager.survivalPowerScale): say so, so tougher bots read as a rule, not a bug.
+    const pw = this.survival.power;
+    if (pw.hp > 1.001) ctx.ui.toast(`🔧 Big garage: bots +${Math.round((pw.hp - 1) * 100)}% HP, +${Math.round((pw.dmg - 1) * 100)}% damage`, 'info');
     ctx.cameraRig.setMode('follow');
     ctx.cameraRig.snap();
     this.beginCountdown();

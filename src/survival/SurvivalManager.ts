@@ -6,6 +6,7 @@ import { ENEMIES, type EnemyType } from '../config/enemies';
 import type { PlayerStats } from '../core/types';
 import { PLOWS, type PlowKind } from '../config/plows';
 import { cooldown } from '../config/upgrades';
+import { hardPower } from '../meta/challenges';
 import {
   DAILY_COIN_MULT, dailyBest, dailyModifier, mulberry32, recordDaily, setActiveDaily,
   type DailyModifierId, type DailySpec,
@@ -44,8 +45,9 @@ export const BOSS_EVERY = 5;
 export const BREATHER_SECONDS = 5;
 const FIRST_WAVE_SECONDS = 3;
 const BOSS_BREATHER_SECONDS = 6;
-/** Fraction of the Repair Kit's between-round repair applied after each wave. */
-const WAVE_REPAIR = 0.5;
+/** Fraction of the Repair Kit's between-round repair applied after each wave (0.5 before the toughness pass: with
+ *  the kit's 35-55% that refilled a quarter of the hull every wave, so chip damage never added up). */
+const WAVE_REPAIR = 0.35;
 /** Max bots in one generated wave (spawn pacing keeps the arena readable). */
 const MAX_WAVE_BOTS = 24;
 /** Hard ceiling on a Horde wave's raised bot cap (a Daily Swarm under a Horde would otherwise reach 68). */
@@ -165,7 +167,7 @@ export const MINIBOSS_HP = 0.45;
 /** The mini-boss rolls in this long after the wave starts (the main lineup gets the stage first). */
 const MINIBOSS_DELAY = 8;
 /** Share of max HP repaired after a milestone (on top of the per-wave patch-up). */
-export const MILESTONE_HEAL = 0.4;
+export const MILESTONE_HEAL = 0.3;
 /** Breather into the wave after a milestone. */
 export const MILESTONE_BREATHER_SECONDS = 8;
 
@@ -196,17 +198,29 @@ export function miniBossFor(w: number, lineup: readonly EnemyType[]): EnemyType 
   return pool.length ? pool[(w / MILESTONE_EVERY - 1) % pool.length] : null;
 }
 
-/** Enemy hp multiplier for wave w (1-based): linear early, gently exponential late. */
-export const waveHpMult = (w: number) => (1 + 0.1 * (w - 1)) * Math.pow(1.02, w - 1);
-/** Enemy hit damage multiplier for wave w. */
-export const waveDmgMult = (w: number) => 1 + 0.05 * (w - 1);
+/** Enemy hp multiplier for wave w (1-based): linear early, exponential late (x1.03 a wave; 1.02 before the toughness
+ *  pass: wave 10 +9%, wave 20 +21%, wave 30 +33%). */
+export const waveHpMult = (w: number) => (1 + 0.1 * (w - 1)) * Math.pow(1.03, w - 1);
+/** Enemy hit damage multiplier for wave w (+6% a wave; was +5%). */
+export const waveDmgMult = (w: number) => 1 + 0.06 * (w - 1);
+
+/** Garage scaling, like Hard mode's (config/challenges.ts HARD): a pilot who brings a big garage into Survival meets
+ *  tougher bots from wave 1, so the early waves aren't a free stroll for a late-game plow. Power = hardPower (the mean
+ *  level of the core four + the plow's own line) at the START of the run, so upgrades bought at pit stops are never
+ *  cancelled out; past `from`, each level adds `hp` bot HP and `dmg` bot damage, up to `levels` levels (x2 HP, x1.4
+ *  damage at the cap; Hard goes to x2.5 / x1.8 on top of its own x1.8 / x1.5). */
+export const SURVIVAL_POWER = { from: 3, levels: 10, hp: 0.1, dmg: 0.04 } as const;
+export function survivalPowerScale(power: number): { hp: number; dmg: number } {
+  const over = Math.min(SURVIVAL_POWER.levels, Math.max(0, power - SURVIVAL_POWER.from));
+  return { hp: 1 + SURVIVAL_POWER.hp * over, dmg: 1 + SURVIVAL_POWER.dmg * over };
+}
 /** Kill-coin multiplier for wave w. */
 export const waveCoinMult = (w: number) => 1 + 0.06 * (w - 1);
 /** Bonus coins for clearing wave w (boss waves pay triple). */
 export const waveClearBonus = (w: number, bossEvery = BOSS_EVERY) => Math.round((10 + 6 * w) * (w % bossEvery === 0 ? 3 : 1));
 
 /** Coins for the between-wave shop's one-off Full Repair after clearing wave w. */
-export const fullRepairCost = (w: number) => Math.round(30 + 12 * w);
+export const fullRepairCost = (w: number) => Math.round(40 + 15 * w);
 
 /** Unlocked after beating arena 1 (also true in ?debug, which unlocks every arena). */
 export function survivalUnlocked(p: Progression): boolean {
@@ -319,6 +333,9 @@ export class SurvivalManager {
   /** Pristine survival arena; every reset copies it back onto `zone` before applying a modifier. */
   private readonly base: ZoneDef;
 
+  /** The run's garage scaling (survivalPowerScale), fixed at reset. */
+  power = { hp: 1, dmg: 1 };
+
   constructor(ctx: GameContext) {
     this.ctx = ctx;
     this.base = { ...SURVIVAL_BASE, rounds: [{ groups: [] }] };
@@ -369,6 +386,8 @@ export class SurvivalManager {
   reset(daily: DailySpec | null = null): void {
     const { ctx } = this;
     this.daily = daily;
+    const prog = ctx.progression;
+    this.power = survivalPowerScale(prog ? hardPower((id) => prog.statLevel(id), prog.plow) : 0);
     setActiveDaily(daily);
     this.wave = 0;
     this.cleared = 0;
@@ -469,8 +488,8 @@ export class SurvivalManager {
     const sp = this.special;
     const mod = (this.modifier = this.modifierFor(w));
     this.milestone = null;
-    z.enemyHpMult = waveHpMult(w) * this.fx.hp * (sp?.hp ?? 1) * (mod?.hp ?? 1);
-    z.enemyDmgMult = waveDmgMult(w) * this.fx.dmg * (mod?.dmg ?? 1);
+    z.enemyHpMult = waveHpMult(w) * this.power.hp * this.fx.hp * (sp?.hp ?? 1) * (mod?.hp ?? 1);
+    z.enemyDmgMult = waveDmgMult(w) * this.power.dmg * this.fx.dmg * (mod?.dmg ?? 1);
     z.enemySpeedMult = mod?.speed ?? 1;
     z.coinMult = waveCoinMult(w) * this.coinBonus * (sp?.coins ?? 1) * (mod?.coins ?? 1);
     const round: RoundDef = this.isBossWave ? this.bossRound(w) : sp ? this.specialRound(w, sp) : this.minionRound(w);
@@ -596,7 +615,7 @@ export class SurvivalManager {
   private minionRound(w: number): RoundDef {
     const fx = this.fx;
     const k = this.budgetK;
-    let budget = (3 + w * 2.2) * k;
+    let budget = (4 + w * 2.5) * k;
     // Weighted pool: each unlocked type once, plus the modifier's extra weight (Thief Night stacks thieves).
     const pool: (typeof SURVIVAL_MINIONS)[number][] = [];
     for (const m of SURVIVAL_MINIONS) {
@@ -613,15 +632,17 @@ export class SurvivalManager {
     const cap = this.botCap;
     while (budget >= 1 && n < cap) {
       const m = pool[Math.floor(this.rng() * pool.length)];
-      if (m.cost > budget) {
-        budget -= 0.5; // can't afford it: burn a bit so the loop always ends
+      // Tether Twins spawn as a pair (two bots against the cap; the cost already covers both).
+      const bodies = m.type === 'twinlink' ? 2 : 1;
+      if (m.cost > budget || n + bodies > cap) {
+        budget -= 0.5; // can't afford it (or no room): burn a bit so the loop always ends
         continue;
       }
       counts.set(m.type, (counts.get(m.type) ?? 0) + 1);
       budget -= m.cost;
-      n++;
+      n += bodies;
     }
-    const pace = Math.max(0.55, 2.4 - w * 0.08) / Math.sqrt(k);
+    const pace = Math.max(0.45, 2.4 - w * 0.09) / Math.sqrt(k);
     const groups: SpawnGroup[] = [];
     let delay = 0;
     for (const [type, n0] of counts) {
@@ -638,7 +659,7 @@ export class SurvivalManager {
   /** Lineup for a special wave (budget scales with w like normal waves). */
   private specialRound(w: number, sp: SpecialWave): RoundDef {
     const k = this.budgetK;
-    const budget = (3 + w * 2.2) * k;
+    const budget = (4 + w * 2.5) * k;
     const cap = this.botCap;
     const pace = Math.max(0.55, 2.4 - w * 0.08) / Math.sqrt(k);
     const n = (cost: number, mult = 1) => Math.max(2, Math.min(cap, Math.round((budget / cost) * mult)));
