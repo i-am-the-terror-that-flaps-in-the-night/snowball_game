@@ -708,6 +708,8 @@ export interface ImpactAPI {
   /** The player lost `damage` HP to an attacker at (fromX, fromZ). */
   playerHit(damage: number, fromX: number, fromZ: number): void;
   slowMo(seconds?: number): void;
+  /** This tick's slow-mo blend 0..1 (hit-stop excluded); camera style reads it. */
+  readonly slowMoK?: number;
   /** Returns this tick's sim time scale and advances the timers by real seconds. */
   step(realDt: number): number;
   update(dt: number): void;

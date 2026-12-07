@@ -13,7 +13,12 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe('settings', () => {
   it('defaults when nothing is stored', async () => {
-    expect(await loadWith(null)).toEqual({ master: 1, music: 1, sfx: 1, shake: 1, reduceShake: false, quality: 'high', reduceFlash: false, bloom: true, ultCam: true, snowKit: {}, keys: {}, speedLimit: 1, steerAssist: true, speedFov: true, timeOfDay: 'day', perfHud: false, comedy: true });
+    expect(await loadWith(null)).toEqual({ master: 1, music: 1, sfx: 1, shake: 1, reduceShake: false, quality: 'high', reduceFlash: false, bloom: true, ultCam: true, snowKit: {}, keys: {}, speedLimit: 1, steerAssist: true, speedFov: true, timeOfDay: 'day', perfHud: false, comedy: true, cameraFx: true });
+  });
+
+  it('keeps camera effects on unless they were switched off', async () => {
+    expect((await loadWith(JSON.stringify({}))).cameraFx).toBe(true);
+    expect((await loadWith(JSON.stringify({ cameraFx: false }))).cameraFx).toBe(false);
   });
 
   it('keeps the comedy layer on unless it was switched off', async () => {

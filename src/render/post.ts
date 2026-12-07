@@ -3,6 +3,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
 import { look, strength as lookStrength } from './look';
 import { withPrivateRandom } from './privateRandom';
+import { CAM_FX, camFxActive } from '../fx/cameraStyle';
 
 /* Bloom post-processing (HIGH quality only).
  *
@@ -219,7 +220,10 @@ export const GRADE = {
 function outputMaterial(): THREE.RawShaderMaterial {
   return new THREE.RawShaderMaterial({
     name: 'BloomOutput',
-    uniforms: { tScene: { value: null }, tBloom: { value: null }, sceneMix: { value: 1 }, tAO: { value: null }, aoMix: { value: 0 }, ...GRADE },
+    uniforms: {
+      tScene: { value: null }, tBloom: { value: null }, sceneMix: { value: 1 }, tAO: { value: null }, aoMix: { value: 0 }, ...GRADE,
+      uAberr: { value: 0 }, uFocusBlur: { value: 0 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) }, uAspect: { value: 1 },
+    },
     vertexShader: /* glsl */ `
 precision highp float;
 uniform mat4 modelViewMatrix;
@@ -243,7 +247,34 @@ uniform float uSaturation;
 uniform vec3 uShadowTint;
 uniform vec3 uHighTint;
 uniform float uVignette;
+uniform float uAberr;
+uniform float uFocusBlur;
+uniform vec2 uFocus;
+uniform float uAspect;
 varying vec2 vUv;
+vec3 sceneAt( vec2 uv ) { return min( texture2D( tScene, uv ).rgb, vec3( 1.0 ) ); }
+// Camera style (fx/cameraStyle.ts): a radial colour split on big hits and a zoom blur away from the focus point in
+// slow-mo / the kill-cam. Only runs while one of them is on (uniform branch).
+vec3 styled( vec2 uv ) {
+	vec2 d = uv - 0.5;
+	vec2 ca = d * uAberr * 0.012;
+	vec2 toF = uFocus - uv;
+	float far = smoothstep( 0.06, 0.55, length( toF * vec2( uAspect, 1.0 ) ) );
+	vec2 step = toF * ( uFocusBlur * far * 0.0065 );
+	// per-pixel jitter along the streak hides the 8 discrete taps
+	float j = fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) );
+	vec3 acc = vec3( 0.0 );
+	for ( int i = 0; i < 8; i ++ ) {
+		vec2 p = uv + step * ( float( i ) + j );
+		acc += vec3( sceneAt( p + ca ).r, sceneAt( p ).g, sceneAt( p - ca ).b );
+	}
+	vec3 c = acc * 0.125;
+	// slow-mo: a little colder and darker at the edges
+	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
+	c = mix( c, vec3( l ) * vec3( 0.92, 0.97, 1.08 ), 0.22 * uFocusBlur );
+	c *= 1.0 - 0.35 * uFocusBlur * smoothstep( 0.15, 0.7, dot( d, d ) * 2.0 );
+	return c;
+}
 vec3 grade( vec3 c ) {
 	float l = dot( c, vec3( 0.2126, 0.7152, 0.0722 ) );
 	c = mix( vec3( l ), c, uSaturation );
@@ -255,7 +286,7 @@ vec3 grade( vec3 c ) {
 	return clamp( c, 0.0, 1.0 );
 }
 void main() {
-	vec3 s = min( texture2D( tScene, vUv ).rgb, vec3( 1.0 ) );
+	vec3 s = uAberr > 0.001 || uFocusBlur > 0.001 ? styled( vUv ) : sceneAt( vUv );
 	s = grade( s );
 	if ( aoMix > 0.0 ) s *= mix( 1.0, texture2D( tAO, vUv ).r, aoMix );
 	vec3 b = texture2D( tBloom, vUv ).rgb;
@@ -625,6 +656,10 @@ class Post {
       return;
     }
     const bright = bloomDebug.view === 'bright';
+    u.uAberr.value = CAM_FX.aberration;
+    u.uFocusBlur.value = CAM_FX.focusBlur;
+    (u.uFocus.value as THREE.Vector2).set(CAM_FX.focusX, CAM_FX.focusY);
+    u.uAspect.value = this.scene.width / Math.max(1, this.scene.height);
     u.tScene.value = this.scene.texture;
     u.tBloom.value = bright ? this.bloom.renderTargetBright.texture : glow;
     u.sceneMix.value = bright ? 0 : 1;
@@ -667,11 +702,98 @@ export function configureBloom(renderer: THREE.WebGLRenderer, on: boolean, brawl
   active.add(renderer);
 }
 
-/** The frame's render call: the bloom pipeline when configured, else a plain renderer.render() to the canvas. */
+/* Camera-style overlay (fx/cameraStyle.ts), drawn onto the canvas after the frame on every quality: speed lines
+ * streaking out from the focus point at top speed / in a dash, and letterbox bars in slow-mo / the kill-cam. One
+ * full-screen triangle, alpha-blended; skipped entirely while both are at rest. */
+const OVERLAY_FRAG = /* glsl */ `
+precision highp float;
+uniform float uSpeed;
+uniform float uBars;
+uniform float uTime;
+uniform float uAspect;
+uniform vec2 uFocus;
+varying vec2 vUv;
+float hash( float n ) { return fract( sin( n * 12.9898 ) * 43758.5453 ); }
+void main() {
+	float bar = uBars * 0.105;
+	float edge = min( vUv.y, 1.0 - vUv.y );
+	float inBar = 1.0 - smoothstep( bar - 0.002, bar, edge );
+	if ( inBar > 0.0 && uBars > 0.001 ) { gl_FragColor = vec4( 0.0, 0.0, 0.0, inBar ); return; }
+	if ( uSpeed <= 0.001 ) discard;
+	vec2 p = vUv - uFocus;
+	p.x *= uAspect;
+	float r = length( p );
+	float a = atan( p.y, p.x ) / 6.2831853 + 0.5;
+	const float N = 110.0;
+	float cell = floor( a * N );
+	float h = hash( cell );
+	float h2 = hash( cell + 31.7 );
+	// only some spokes carry a line; more of them as the speed builds
+	if ( h > 0.25 + 0.55 * uSpeed ) discard;
+	float fa = abs( fract( a * N ) - 0.5 ) * 2.0;
+	float w = 0.12 + 0.18 * h2;
+	float line = 1.0 - smoothstep( w * 0.35, w, fa );
+	// dashes racing outward
+	float seg = fract( r * ( 1.1 + h2 ) - uTime * ( 1.6 + 1.8 * h ) + h * 9.0 );
+	float dash = smoothstep( 0.0, 0.08, seg ) * ( 1.0 - smoothstep( 0.3 + 0.35 * h2, 0.75, seg ) );
+	float mask = smoothstep( 0.26, 0.8, r );
+	float alpha = line * dash * mask * uSpeed * 0.55;
+	if ( alpha < 0.004 ) discard;
+	gl_FragColor = vec4( 0.93, 0.97, 1.0, alpha );
+}`;
+
+class CamFxOverlay {
+  readonly material = new THREE.RawShaderMaterial({
+    name: 'CamFxOverlay',
+    uniforms: { uSpeed: { value: 0 }, uBars: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uFocus: { value: new THREE.Vector2(0.5, 0.5) } },
+    vertexShader: QUAD_VERT,
+    fragmentShader: OVERLAY_FRAG,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+  });
+  private readonly quad = new FullScreenQuad(this.material);
+  private readonly size = new THREE.Vector2();
+  /** Warm-up stand-in (never drawn). */
+  readonly warm: THREE.Mesh;
+  readonly warmCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+
+  constructor() {
+    this.warm = new THREE.Mesh(quadGeometry(), this.material);
+  }
+
+  render(r: THREE.WebGLRenderer): void {
+    if (!camFxActive()) return;
+    const u = this.material.uniforms;
+    r.getDrawingBufferSize(this.size);
+    u.uSpeed.value = CAM_FX.speed;
+    u.uBars.value = CAM_FX.letterbox;
+    u.uTime.value = CAM_FX.time;
+    u.uAspect.value = this.size.x / Math.max(1, this.size.y);
+    // the lines streak from the screen centre (a little below it, where the plow sits), not the blur focus
+    (u.uFocus.value as THREE.Vector2).set(0.5, 0.42);
+    const auto = r.autoClear;
+    r.autoClear = false;
+    r.setRenderTarget(null);
+    this.quad.render(r);
+    r.autoClear = auto;
+  }
+}
+
+const overlays = new WeakMap<THREE.WebGLRenderer, CamFxOverlay>();
+const overlayFor = (r: THREE.WebGLRenderer): CamFxOverlay => {
+  let o = overlays.get(r);
+  if (!o) overlays.set(r, (o = withPrivateRandom(() => new CamFxOverlay())));
+  return o;
+};
+
+/** The frame's render call: the bloom pipeline when configured, else a plain renderer.render() to the canvas; then the
+ *  camera-style overlay when it has something to draw. */
 export function renderFrame(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void {
   const p = active.has(renderer) ? posts.get(renderer) : undefined;
   if (p) p.render(scene, camera);
   else renderer.render(scene, camera);
+  overlayFor(renderer).render(renderer);
 }
 
 /** Warm-up (render/warmup.ts): run `fn` under the frame's scene-pass state, the bloom target + tone mapping when bloom
@@ -681,8 +803,19 @@ export function withScenePass<T>(renderer: THREE.WebGLRenderer, fn: () => T): T 
   return p ? p.withScenePass(fn) : fn();
 }
 
-/** Warm-up: compile jobs for the bloom chain's own programs (they are outside the scene); none when bloom is off. */
+/** Warm-up: compile jobs for the bloom chain's own programs (they are outside the scene; none when bloom is off), plus
+ *  the camera-style overlay (every quality). */
 export function compileBloomChain(renderer: THREE.WebGLRenderer, compile: (obj: THREE.Object3D, camera: THREE.Camera) => Promise<unknown>): Promise<unknown>[] {
   const p = active.has(renderer) ? posts.get(renderer) : undefined;
-  return p ? p.compileChain(compile) : [];
+  const jobs = p ? p.compileChain(compile) : [];
+  // the camera-style overlay draws on every quality, straight onto the canvas
+  const o = overlayFor(renderer);
+  const prev = renderer.getRenderTarget();
+  renderer.setRenderTarget(null);
+  try {
+    jobs.push(compile(o.warm, o.warmCam));
+  } finally {
+    renderer.setRenderTarget(prev);
+  }
+  return jobs;
 }

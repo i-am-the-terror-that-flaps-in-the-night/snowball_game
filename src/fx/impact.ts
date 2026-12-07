@@ -81,6 +81,8 @@ export class Impact implements ImpactAPI {
   private stopStart = -1;
   private stopEnd = -1;
   private slowT = 0;
+  /** This tick's slow-mo blend 0..1 (not hit-stop): the camera style's focus blur / letterbox read it. */
+  slowMoK = 0;
   private flashes: Flash[] = [];
   private overlay: HTMLDivElement;
   private flashEl: HTMLDivElement;
@@ -162,11 +164,13 @@ export class Impact implements ImpactAPI {
   /** Sim time scale for this tick; advances the hit-stop / slow-mo timers by `realDt`. */
   step(realDt: number): number {
     let scale = 1;
+    this.slowMoK = 0;
     if (this.enabled) {
       if (this.now < this.stopEnd) scale = STOP_SCALE;
       if (this.slowT > 0) {
         const ramp = this.slowT < SLOWMO_RAMP ? this.slowT / SLOWMO_RAMP : 1; // 1 -> 0 at the tail
         const k = ramp * ramp * (3 - 2 * ramp);
+        this.slowMoK = k;
         scale = Math.min(scale, 1 - (1 - SLOWMO_SCALE) * k);
       }
     }
@@ -188,6 +192,7 @@ export class Impact implements ImpactAPI {
   clear(): void {
     this.stopStart = this.stopEnd = -1;
     this.slowT = 0;
+    this.slowMoK = 0;
     for (const f of this.flashes) {
       f.t = 0;
       f.light.intensity = 0;
