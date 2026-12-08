@@ -253,7 +253,7 @@ special wave unless the pair would double up.
 | ⏩ Overdrive | 7 | Bots drive 25% faster | ×1.25 |
 | 💰 Gold Rush | 7 | Nothing else | ×2 |
 | 🔩 Armored | 10 | Bots +50% HP | ×1.35 |
-| 🐜 Horde | 13 | Twice the spawn budget and no bot cap (~45 bots up to wave 22, ~70 by 30, ~100 by 37, ~140 by 43), half HP (never on Swarm / Elite Squad) | ×0.65 per kill |
+| 🐜 Horde | 13 | Twice the spawn budget and a 75-bot cap (~45 bots up to wave 22, ~70 by 30, 75 from ~33), half HP (never on Swarm / Elite Squad) | ×0.65 per kill |
 | 😡 Frenzy | 13 | Spawns come twice as fast, bots hit 20% harder (never on Blitz) | ×1.3 |
 
 The coin multiplier covers kill coins and the wave bonus. The pick rotates through the table from a per-run offset

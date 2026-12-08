@@ -50,6 +50,8 @@ const BOSS_BREATHER_SECONDS = 6;
 const WAVE_REPAIR = 0.35;
 /** Max bots in one generated wave (spawn pacing keeps the arena readable). */
 const MAX_WAVE_BOTS = 24;
+/** Horde's own ceiling: its doubled budget sets the count up to this (it was 48 before the toughness pass). */
+const HORDE_MAX_BOTS = 75;
 
 /** The minion pool of normal (and Blitz) waves: spawn-budget cost + first wave each type may appear in. A new bot type
  *  joins Survival with one line here (cost ~ how many scrappers it is worth). Specials and boss escorts keep their own
@@ -603,12 +605,11 @@ export class SurvivalManager {
     return this.fx.budget * (this.modifier?.budget ?? 1);
   }
 
-  /** Bot cap of the wave. Horde has none: its doubled budget alone sets the count (~45 bots at waves 13-22, the old
- *  48 cap's range; ~70 by wave 30, 80-100 at 34-37, ~140 at 43), spread over the wave by the spawn pacing. Every other
- *  wave keeps the cap. */
+  /** Bot cap of the wave. Horde: its doubled budget sets the count up to HORDE_MAX_BOTS (~45 bots at waves 13-22, ~70 by
+ *  wave 30, 75 from ~33), spread over the wave by the spawn pacing. Every other wave keeps MAX_WAVE_BOTS. */
   private get botCap(): number {
     const k = this.modifier?.budget ?? 1;
-    return k > 1 ? Infinity : this.fx.maxBots;
+    return k > 1 ? HORDE_MAX_BOTS : this.fx.maxBots;
   }
 
   /** Budget-based mix of the unlocked minion types; faster spawn pacing as waves climb. */

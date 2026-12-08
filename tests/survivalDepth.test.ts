@@ -151,7 +151,7 @@ describe('wave modifiers in a run', () => {
     frenzy.intervals.forEach((t, i) => expect(t).toBeCloseTo(plain.intervals[i] * 0.5));
   });
 
-  it('Horde has no bot cap: late Hordes pass 48 while normal waves keep the cap', () => {
+  it('Horde caps at 75 bots: late Hordes pass the old 48 but stop at 75', () => {
     const { sv } = rig();
     sv.reset({ ...dailyFor('2026-11-13'), modifierId: 'swarm' });
     let hordes = 0;
@@ -166,6 +166,8 @@ describe('wave modifiers in a run', () => {
     }
     expect(hordes).toBeGreaterThan(0);
     expect(biggest).toBeGreaterThan(48);
+    // (a Thief Raid's 2 lead scrappers ride on top of its capped thieves, as on any wave)
+    expect(biggest).toBeLessThanOrEqual(75 + 2);
   });
 
   it('Blizzard pushes the whiteout gale for its wave and lifts it on the clear and on a new run', () => {
