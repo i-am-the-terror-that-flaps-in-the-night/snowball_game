@@ -3,7 +3,6 @@
  *
  * - RUSH: holding near top speed (or dashing) drops the camera lower and closer, widens the view a touch and draws
  *   speed lines streaking out from the middle of the screen.
- * - BANK: the camera rolls into hard turns.
  * - JOLT: big hits (FOV punches, impact kicks, heavy shakes, hard landings) split the colour channels for a moment
  *   (chromatic aberration, HIGH quality / the bloom path only).
  * - FOCUS: slow-mo and the ultimate kill-cam blur the screen radially away from the action and slide in letterbox
@@ -48,11 +47,6 @@ export const STYLE = {
   rushFov: 4,
   /** Dash share of the speed lines (a dash always shows them). */
   dashLines: 0.85,
-  /** Bank: radians of roll per (rad/s of yaw x speed share), and its cap (~4 degrees). */
-  bankPer: 0.05,
-  bankMax: 0.07,
-  /** Rate (1/s) the roll follows its target. */
-  bankRate: 5,
   /** Colour split: decay per second (1 -> 0 in 0.3 s), and the input mapping. */
   aberrDecay: 3.3,
   /** Strength from an FOV punch of PUNCH_MAX degrees. */
@@ -79,13 +73,6 @@ export const STYLE = {
 export function rushTarget(speedFrac: number): number {
   const u = (Math.abs(speedFrac) - STYLE.rushFrom) / (STYLE.rushFull - STYLE.rushFrom);
   return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u);
-}
-
-/** Camera roll target (rad) from the plow's yaw rate (rad/s) and speed share; capped at bankMax either way. */
-export function bankTarget(yawRate: number, speedFrac: number): number {
-  const s = Math.min(1.2, Math.abs(speedFrac));
-  const r = yawRate * s * STYLE.bankPer;
-  return r > STYLE.bankMax ? STYLE.bankMax : r < -STYLE.bankMax ? -STYLE.bankMax : r;
 }
 
 /** Colour-split strength for an FOV punch of `degrees` (cap `max` degrees). */

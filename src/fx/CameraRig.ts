@@ -5,7 +5,7 @@ import type { CameraRigAPI, GameContext } from '../core/types';
 import { settings, shakeScale } from '../core/settings';
 import type { RayHit } from '../world/Terrain';
 import {
-  CAM_FX, STYLE, aberrFromKick, aberrFromPunch, aberrFromShake, aberrFromThump, approach, bankTarget, restCamFx, rushTarget,
+  CAM_FX, STYLE, aberrFromKick, aberrFromPunch, aberrFromShake, aberrFromThump, approach, restCamFx, rushTarget,
 } from './cameraStyle';
 
 /* Close-quarters follow: high and a bit back so the bots around the plow stay in view. */
@@ -120,12 +120,9 @@ export class CameraRig implements CameraRigAPI {
   private followInit = false;
   /** Occlusion pull-in: 0 = full distance, 1 = all the way to the focus (smoothed). */
   private occl = 0;
-  /** Camera style (fx/cameraStyle.ts): RUSH 0..1, the bank roll (rad), the plow heading last frame + smoothed yaw
-   *  rate (rad/s), and the colour-split level (decays). */
+  /** Camera style (fx/cameraStyle.ts): RUSH 0..1 and the colour-split level (decays). The camera never rolls: a bank
+   *  into turns was tried and cut (it made the arena hard to read mid-turn). */
   private rush = 0;
-  private roll = 0;
-  private prevHeading = 0;
-  private yawRate = 0;
   private aberr = 0;
 
   constructor(ctx: GameContext) {
@@ -148,7 +145,7 @@ export class CameraRig implements CameraRigAPI {
     this.kickOff.set(0, 0, 0);
     this.kickVel.set(0, 0, 0);
     this.punchT = 0;
-    this.rush = this.roll = this.yawRate = this.aberr = 0;
+    this.rush = this.aberr = 0;
     restCamFx();
   }
 
@@ -377,8 +374,7 @@ export class CameraRig implements CameraRigAPI {
   }
 
   /**
-   * Camera style (fx/cameraStyle.ts): RUSH and the speed lines at top speed / in a dash, the bank roll from the yaw
-   * rate, the colour split's decay, and the slow-mo / kill-cam focus blur + letterbox. Writes CAM_FX for the renderer.
+   * Camera style (fx/cameraStyle.ts): RUSH and the speed lines at top speed / in a dash, the colour split's decay, and the slow-mo / kill-cam focus blur + letterbox. Writes CAM_FX for the renderer.
    */
   private updateStyle(dt: number): void {
     const fx = CAM_FX;
@@ -386,19 +382,11 @@ export class CameraRig implements CameraRigAPI {
     const plow = this.ctx.plow;
     if (this.mode !== 'follow' || !plow || !settings.cameraFx || dt <= 0) {
       if (this.mode !== 'follow' || !settings.cameraFx) {
-        this.rush = this.roll = this.aberr = 0;
+        this.rush = this.aberr = 0;
         restCamFx(fx);
       }
-      if (plow) this.prevHeading = plow.heading;
       return;
     }
-    // Yaw rate (wrapped heading delta), lightly smoothed so steering jitter doesn't wobble the horizon.
-    let dh = (plow.heading - this.prevHeading) % (Math.PI * 2);
-    if (dh > Math.PI) dh -= Math.PI * 2;
-    if (dh < -Math.PI) dh += Math.PI * 2;
-    this.prevHeading = plow.heading;
-    const rate = THREE.MathUtils.clamp(dh / dt, -8, 8);
-    this.yawRate += (rate - this.yawRate) * damp(10, dt);
     const max = this.ctx.stats.maxSpeed || 1;
     const speedFrac = plow.dead ? 0 : Math.abs(plow.speed) / max;
     const cine = this.cineT > 0 ? this.cineWeight() : 0;
@@ -406,9 +394,6 @@ export class CameraRig implements CameraRigAPI {
     this.rush = approach(this.rush, cine > 0 ? 0 : rushTarget(speedFrac), STYLE.rushIn, STYLE.rushOut, dt);
     const lines = Math.max(this.rush, plow.dashing ? STYLE.dashLines : 0) * (1 - cine);
     fx.speed = approach(fx.speed, lines, 8, 4, dt);
-    // Bank into the turn (scaled down by Reduce screen shake / the shake slider, never during the kill-cam).
-    const bank = bankTarget(this.yawRate, speedFrac) * Math.min(1, shakeScale() + 0.35) * (1 - cine);
-    this.roll += (bank - this.roll) * damp(STYLE.bankRate, dt);
     // Colour split: held through a hit-stop, then decays fast.
     if (this.stopT <= 0) this.aberr = Math.max(0, this.aberr - STYLE.aberrDecay * dt);
     fx.aberration = this.aberr;
@@ -474,7 +459,6 @@ export class CameraRig implements CameraRigAPI {
       cam.rotateZ(noise(tt, 4.2) * s * 0.05);
       cam.rotateX(noise(tt, 9.1) * s * 0.025);
     }
-    if (this.mode === 'follow' && Math.abs(this.roll) > 1e-4) cam.rotateZ(this.roll);
     if (CAM_FX.focusBlur > 0.002) this.projectFocus(cam);
     let punch = 0;
     if (this.punchT > 0) {

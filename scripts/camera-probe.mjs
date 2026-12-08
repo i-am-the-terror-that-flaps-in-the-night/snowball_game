@@ -1,7 +1,7 @@
 // Headless camera-style probe: node scripts/camera-probe.mjs [outDir]
 // Drives the follow camera's style layer (fx/cameraStyle.ts) through window.__game and screenshots it through the real
 // frame renderer (render/post.ts renderFrame): RUSH at top speed (lower camera + speed lines) vs the setting off, the
-// bank into a hard turn, the colour split on a big hit, the slow-mo focus blur + letterbox on a boss kill, the kill-cam,
+// camera staying level through a hard turn (no bank roll), the colour split on a big hit, the slow-mo focus blur + letterbox on a boss kill, the kill-cam,
 // and the overlay on the no-bloom path (MEDIUM / LOW). Fails on console errors or if an effect never shows.
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
@@ -103,9 +103,9 @@ const bank = await ev(() => {
   for (let i = 0; i < 40; i++) { g.tick(1 / 60); peak = Math.max(peak, Math.abs(P.roll())); }
   return { peak, now: P.roll() };
 });
-log('  bank (deg):', (bank.peak * 180 / Math.PI).toFixed(2));
-check(bank.peak > 0.02, 'camera banks into a hard turn');
-await shot('02-bank');
+log('  roll in a hard turn (deg):', (bank.peak * 180 / Math.PI).toFixed(2));
+check(bank.peak < 0.01, 'camera stays level through a hard turn');
+await shot('02-turn');
 await ev(() => { window.__p.up('KeyD'); window.__p.up('KeyW'); window.__p.tick(0.8); });
 
 // ---- JOLT: a big hit splits the colour channels

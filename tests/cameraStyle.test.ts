@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CAM_FX, STYLE, aberrFromKick, aberrFromPunch, aberrFromShake, aberrFromThump, approach, bankTarget, camFxActive, restCamFx, rushTarget,
+  CAM_FX, STYLE, aberrFromKick, aberrFromPunch, aberrFromShake, aberrFromThump, approach, camFxActive, restCamFx, rushTarget,
 } from '../src/fx/cameraStyle';
 
 describe('camera style', () => {
@@ -14,16 +14,6 @@ describe('camera style', () => {
     const mid = rushTarget((STYLE.rushFrom + STYLE.rushFull) / 2);
     expect(mid).toBeGreaterThan(0.3);
     expect(mid).toBeLessThan(0.7);
-  });
-
-  it('banks into the turn, scaled by speed and capped', () => {
-    expect(bankTarget(0, 1)).toBe(0);
-    expect(bankTarget(2, 0)).toBe(0);
-    expect(bankTarget(1, 1)).toBeGreaterThan(0);
-    expect(bankTarget(-1, 1)).toBeLessThan(0);
-    expect(bankTarget(100, 1)).toBe(STYLE.bankMax);
-    expect(bankTarget(-100, 1)).toBe(-STYLE.bankMax);
-    expect(Math.abs(bankTarget(1, 0.5))).toBeLessThan(Math.abs(bankTarget(1, 1)));
   });
 
   it('colour split: big hits only, never above 1', () => {

@@ -50,8 +50,8 @@ const BOSS_BREATHER_SECONDS = 6;
 const WAVE_REPAIR = 0.35;
 /** Max bots in one generated wave (spawn pacing keeps the arena readable). */
 const MAX_WAVE_BOTS = 24;
-/** Hard ceiling on a Horde wave's raised bot cap (a Daily Swarm under a Horde would otherwise reach 68). */
-const HORDE_MAX_BOTS = 2 * MAX_WAVE_BOTS;
+/** Horde's own ceiling: its doubled budget sets the count up to this (it was 48 before the toughness pass). */
+const HORDE_MAX_BOTS = 75;
 
 /** The minion pool of normal (and Blitz) waves: spawn-budget cost + first wave each type may appear in. A new bot type
  *  joins Survival with one line here (cost ~ how many scrappers it is worth). Specials and boss escorts keep their own
@@ -207,11 +207,11 @@ export const waveDmgMult = (w: number) => 1 + 0.06 * (w - 1);
 /** Garage scaling, like Hard mode's (config/challenges.ts HARD): a pilot who brings a big garage into Survival meets
  *  tougher bots from wave 1, so the early waves aren't a free stroll for a late-game plow. Power = hardPower (the mean
  *  level of the core four + the plow's own line) at the START of the run, so upgrades bought at pit stops are never
- *  cancelled out; past `from`, each level adds `hp` bot HP and `dmg` bot damage, up to `levels` levels (x2 HP, x1.4
- *  damage at the cap; Hard goes to x2.5 / x1.8 on top of its own x1.8 / x1.5). */
-export const SURVIVAL_POWER = { from: 3, levels: 10, hp: 0.1, dmg: 0.04 } as const;
+ *  cancelled out; past `from`, each level adds `hp` bot HP and `dmg` bot damage, with no cap: the bigger the garage,
+ *  the tougher the bots (power 13: x2 HP, x1.4 damage; power 23: x3 / x1.8). */
+export const SURVIVAL_POWER = { from: 3, hp: 0.1, dmg: 0.04 } as const;
 export function survivalPowerScale(power: number): { hp: number; dmg: number } {
-  const over = Math.min(SURVIVAL_POWER.levels, Math.max(0, power - SURVIVAL_POWER.from));
+  const over = Math.max(0, power - SURVIVAL_POWER.from);
   return { hp: 1 + SURVIVAL_POWER.hp * over, dmg: 1 + SURVIVAL_POWER.dmg * over };
 }
 /** Kill-coin multiplier for wave w. */
@@ -605,10 +605,11 @@ export class SurvivalManager {
     return this.fx.budget * (this.modifier?.budget ?? 1);
   }
 
-  /** Bot cap of the wave (Horde raises it with its budget, up to HORDE_MAX_BOTS). */
+  /** Bot cap of the wave. Horde: its doubled budget sets the count up to HORDE_MAX_BOTS (~45 bots at waves 13-22, ~70 by
+ *  wave 30, 75 from ~33), spread over the wave by the spawn pacing. Every other wave keeps MAX_WAVE_BOTS. */
   private get botCap(): number {
     const k = this.modifier?.budget ?? 1;
-    return k > 1 ? Math.min(HORDE_MAX_BOTS, Math.round(this.fx.maxBots * k)) : this.fx.maxBots;
+    return k > 1 ? HORDE_MAX_BOTS : this.fx.maxBots;
   }
 
   /** Budget-based mix of the unlocked minion types; faster spawn pacing as waves climb. */

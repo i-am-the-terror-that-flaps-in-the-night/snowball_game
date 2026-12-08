@@ -239,7 +239,8 @@ with the chance rising the deeper you go.
 
 **Garage scaling**: like Hard mode, Survival scales to the garage you bring. The pilot's power (the mean level of the
 core four upgrades and the plow's own line, at the start of the run, so pit-stop buys are never cancelled out) above
-3 adds +10% bot HP and +4% bot damage per level, up to 10 levels (×2 HP, ×1.4 damage). A fresh pilot sees none of it;
+3 adds +10% bot HP and +4% bot damage per level, with no cap (power 13: ×2 HP, ×1.4 damage; power 23: ×3 / ×1.8). A
+fresh pilot sees none of it;
 the run opens with a "Big garage" toast saying how much applies.
 
 **Wave modifiers**: from wave 7, every 3rd wave (never a boss or milestone wave) rolls one announced twist, shown
@@ -252,7 +253,7 @@ special wave unless the pair would double up.
 | ⏩ Overdrive | 7 | Bots drive 25% faster | ×1.25 |
 | 💰 Gold Rush | 7 | Nothing else | ×2 |
 | 🔩 Armored | 10 | Bots +50% HP | ×1.35 |
-| 🐜 Horde | 13 | Twice the spawn budget and bot cap (at most 48), half HP (never on Swarm / Elite Squad) | ×0.65 per kill |
+| 🐜 Horde | 13 | Twice the spawn budget and a 75-bot cap (~45 bots up to wave 22, ~70 by 30, 75 from ~33), half HP (never on Swarm / Elite Squad) | ×0.65 per kill |
 | 😡 Frenzy | 13 | Spawns come twice as fast, bots hit 20% harder (never on Blitz) | ×1.3 |
 
 The coin multiplier covers kill coins and the wave bonus. The pick rotates through the table from a per-run offset

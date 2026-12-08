@@ -151,20 +151,23 @@ describe('wave modifiers in a run', () => {
     frenzy.intervals.forEach((t, i) => expect(t).toBeCloseTo(plain.intervals[i] * 0.5));
   });
 
-  it('Horde caps its raised bot count at 48, even over a Daily Swarm', () => {
+  it('Horde caps at 75 bots: late Hordes pass the old 48 but stop at 75', () => {
     const { sv } = rig();
     sv.reset({ ...dailyFor('2026-11-13'), modifierId: 'swarm' });
     let hordes = 0;
+    let biggest = 0;
     for (let w = 1; w <= 60; w++) {
       sv.nextWave();
       if (sv.modifier?.id === 'horde') {
         hordes++;
-        // (a Thief Raid's 2 lead scrappers ride on top of its capped thieves, as on any wave)
-        expect(bots(sv)).toBeLessThanOrEqual(48 + 2);
+        biggest = Math.max(biggest, bots(sv));
       }
       sv.waveCleared();
     }
     expect(hordes).toBeGreaterThan(0);
+    expect(biggest).toBeGreaterThan(48);
+    // (a Thief Raid's 2 lead scrappers ride on top of its capped thieves, as on any wave)
+    expect(biggest).toBeLessThanOrEqual(75 + 2);
   });
 
   it('Blizzard pushes the whiteout gale for its wave and lifts it on the clear and on a new run', () => {
@@ -344,15 +347,15 @@ describe('spawn group hp multiplier', () => {
 });
 
 describe('toughness pass', () => {
-  it('garage scaling: none for a fresh pilot, grows past level 3, capped at x2 HP / x1.4 damage', async () => {
+  it('garage scaling: none for a fresh pilot, grows past level 3 with no cap', async () => {
     const { survivalPowerScale, SURVIVAL_POWER } = await import('../src/survival/SurvivalManager');
     expect(survivalPowerScale(0)).toEqual({ hp: 1, dmg: 1 });
     expect(survivalPowerScale(SURVIVAL_POWER.from)).toEqual({ hp: 1, dmg: 1 });
     const mid = survivalPowerScale(SURVIVAL_POWER.from + 5);
     expect(mid.hp).toBeCloseTo(1.5);
     expect(mid.dmg).toBeCloseTo(1.2);
-    expect(survivalPowerScale(99).hp).toBeCloseTo(2);
-    expect(survivalPowerScale(99).dmg).toBeCloseTo(1.4);
+    expect(survivalPowerScale(23).hp).toBeCloseTo(3);
+    expect(survivalPowerScale(23).dmg).toBeCloseTo(1.8);
   });
 
   it('the wave curve climbs harder late than early', async () => {
